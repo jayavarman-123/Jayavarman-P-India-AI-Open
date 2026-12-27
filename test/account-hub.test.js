@@ -78,11 +78,6 @@ test('password recovery verifies a six-digit Brevo code before granting a single
   });
   assert.throws(() => mailConfig({ ...env, BREVO_FROM_EMAIL: 'invalid' }), /BREVO_FROM_EMAIL/);
   const app = await start(t, { email: { ...email, now: () => time } });
-  const loginPage = await (await app.request('/login')).text();
-  assert.match(loginPage, /Forgot password\?/);
-  assert.match(loginPage, /id="reset-code-form"[^>]*action="\/api\/auth\/password\/verify" hidden>[\s\S]*?pattern="\[0-9\]\{6\}"[\s\S]*?Verify code[\s\S]*?<\/form>/);
-  assert.match(loginPage, /id="reset-form"[^>]* hidden>[\s\S]*?New password[\s\S]*?Confirm new password/);
-  assert.doesNotMatch(loginPage, /Sign in with (?:Google|Facebook)/i);
   const signup = await (await app.post('/api/auth/signup', fan)).json();
   const forgot = '/api/auth/password/forgot';
   const verify = '/api/auth/password/verify';
@@ -133,6 +128,15 @@ test('password recovery verifies a six-digit Brevo code before granting a single
   const login = await app.post('/api/auth/login', { email: fan.email, password });
   assert.equal(login.status, 200);
   assert.equal((await login.json()).user.emailVerified, true);
+});
+
+test('sign-in page offers email and account creation', async t => {
+  const app = await start(t);
+  const loginPage = await (await app.request('/login')).text();
+  assert.match(loginPage, /name="email" type="email"/);
+  assert.match(loginPage, /name="password" type="password"/);
+  assert.match(loginPage, /Create an account/);
+  assert.doesNotMatch(loginPage, /forgot (?:your )?password|\/api\/auth\/password\/|Sign in with (?:Google|Facebook)/i);
 });
 
 test('password recovery reports when mail delivery has not been configured', async t => {

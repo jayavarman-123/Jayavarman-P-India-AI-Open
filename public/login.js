@@ -11,7 +11,6 @@ $('guest-link').href = next;
 let options = {};
 let mode = 'login';
 let pending;
-let recovery;
 let resendUntil = 0;
 let resendTimer;
 
@@ -41,37 +40,25 @@ async function request(path, { body, method = 'POST' } = {}) {
 function showMode(nextMode) {
   const signup = nextMode === 'signup';
   const verifying = nextMode === 'verify';
-  const forgot = nextMode === 'forgot';
-  const checkingResetCode = nextMode === 'reset-code';
-  const resetting = nextMode === 'reset';
-  const recovering = forgot || checkingResetCode || resetting;
   mode = nextMode;
   const fields = $('credentials').elements;
-  $('credentials').hidden = verifying || recovering;
-  $('forgot-password').hidden = signup;
-  $('forgot-form').hidden = !forgot;
-  $('reset-code-form').hidden = !checkingResetCode;
-  $('reset-form').hidden = !resetting;
-  $('back-to-signin').hidden = !recovering;
+  $('credentials').hidden = verifying;
   $('name-field').hidden = !signup;
   fields.name.required = signup;
   fields.password.minLength = signup ? 10 : 0;
   fields.password.autocomplete = signup ? 'new-password' : 'current-password';
   $('account-title').textContent = verifying
     ? (options.localMailbox ? 'Check the test mailbox.' : 'Check your inbox.')
-    : forgot ? 'Forgot your password?' : checkingResetCode ? 'Verify your reset code.' : resetting ? 'Set a new password.'
-      : signup ? 'Join Krikbuzz Live.' : 'Welcome back.';
+    : signup ? 'Join Krikbuzz Live.' : 'Welcome back.';
   $('account-description').textContent = verifying
     ? 'Enter the six-digit code for ' + pending.user.email + '.'
-    : forgot ? 'Enter the email address you use for Krikbuzz.'
-      : checkingResetCode ? 'Enter the six-digit code for ' + recovery.email + '.'
-        : resetting ? 'Choose and confirm your new password.'
-      : signup ? 'Create an account to start predicting and chatting.' : 'Sign in to make predictions and join fan chat.';
-  $('local-mode-note').hidden = !options.localMailbox || verifying || resetting;
+    : signup ? 'Create an account to start predicting and chatting.'
+      : 'Sign in to make predictions and join fan chat.';
+  $('local-mode-note').hidden = !options.localMailbox || verifying;
   $('credentials-submit').textContent = signup ? 'Create account' : 'Sign in';
   $('verify-form').hidden = !verifying;
   $('mailbox-note').hidden = !options.localMailbox;
-  $('account-switch').hidden = verifying || recovering;
+  $('account-switch').hidden = verifying;
   $('switch-label').textContent = signup ? 'Already have an account?' : 'New to Krikbuzz?';
   $('switch-mode').textContent = signup ? 'Sign in' : 'Create an account';
   notice();
@@ -140,7 +127,6 @@ $('credentials').addEventListener('submit', async event => {
   if (button.disabled) return;
   button.disabled = true;
   $('switch-mode').disabled = true;
-  $('forgot-password').disabled = true;
   notice('Connecting…');
   try {
     await complete(await request(mode, { body: Object.fromEntries(new FormData(event.currentTarget)) }));
@@ -149,124 +135,6 @@ $('credentials').addEventListener('submit', async event => {
   } finally {
     button.disabled = false;
     $('switch-mode').disabled = false;
-    $('forgot-password').disabled = false;
-  }
-});
-
-function showForgot(email) {
-  recovery = undefined;
-  $('reset-code-form').reset();
-  $('reset-form').reset();
-  const field = $('forgot-form').elements.email;
-  field.value = email;
-  showMode('forgot');
-  field.focus();
-  updateResetAvailability();
-}
-
-function updateResetAvailability() {
-  const unavailable = options.passwordReset === false;
-  $('send-reset').disabled = unavailable;
-  $('reset-unavailable').hidden = !unavailable;
-}
-
-$('forgot-password').addEventListener('click', () => showForgot($('credentials').elements.email.value));
-$('reset-resend').addEventListener('click', () => showForgot(recovery.email));
-$('back-to-signin').addEventListener('click', () => {
-  const email = recovery?.email ?? $('forgot-form').elements.email.value;
-  recovery = undefined;
-  $('reset-code-form').reset();
-  $('reset-form').reset();
-  $('credentials').elements.email.value = email;
-  showMode('login');
-  $('credentials').elements.email.focus();
-});
-
-$('forgot-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = $('send-reset');
-  if (submit.disabled) return;
-  const email = form.elements.email.value.trim();
-  submit.disabled = true;
-  $('back-to-signin').disabled = true;
-  notice('Requesting a reset code…');
-  try {
-    await request('password/forgot', { body: { email } });
-    recovery = { email };
-    const codeForm = $('reset-code-form');
-    codeForm.reset();
-    showMode('reset-code');
-    notice(options.localMailbox
-      ? 'If the account exists, the code is in the local email preview.'
-      : 'If the account exists, a reset code will be sent to its email address.');
-    codeForm.elements.code.focus();
-  } catch (error) {
-    notice(error.message || 'Could not request a reset code. Try again.', true);
-  } finally {
-    updateResetAvailability();
-    $('back-to-signin').disabled = false;
-  }
-});
-
-$('reset-code-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type=submit]');
-  if (!recovery || submit.disabled) return;
-  submit.disabled = true;
-  $('back-to-signin').disabled = true;
-  $('reset-resend').disabled = true;
-  notice('Verifying code…');
-  try {
-    const { resetToken } = await request('password/verify', {
-      body: { email: recovery.email, code: form.elements.code.value.trim() },
-    });
-    recovery.resetToken = resetToken;
-    form.reset();
-    showMode('reset');
-    $('reset-form').elements.password.focus();
-  } catch (error) {
-    notice(error.message || 'Could not verify the code. Try again.', true);
-    form.elements.code.select();
-  } finally {
-    submit.disabled = false;
-    $('back-to-signin').disabled = false;
-    $('reset-resend').disabled = false;
-  }
-});
-
-$('reset-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const submit = form.querySelector('button[type=submit]');
-  if (!recovery?.resetToken || submit.disabled) return;
-  const { email, resetToken } = recovery;
-  const { password, confirmation } = Object.fromEntries(new FormData(form));
-  if (password !== confirmation) {
-    notice('The new passwords don’t match.', true);
-    form.elements.confirmation.focus();
-    return;
-  }
-  submit.disabled = true;
-  $('back-to-signin').disabled = true;
-  notice('Resetting your password…');
-  try {
-    await request('password/reset', { body: { email, resetToken, password } });
-    recovery = undefined;
-    form.reset();
-    const login = $('credentials').elements;
-    login.email.value = email;
-    login.password.value = '';
-    showMode('login');
-    notice('Password updated. Sign in with your new password.');
-    login.password.focus();
-  } catch (error) {
-    if (error.status === 410) showForgot(email);
-    notice(error.message || 'Could not reset your password. Try again.', true);
-  } finally {
-    submit.disabled = false;
-    $('back-to-signin').disabled = false;
   }
 });
 
@@ -317,7 +185,6 @@ $('restart').addEventListener('click', async event => {
 
 async function initialize() {
   try { options = await request('options', { method: 'GET' }); } catch {}
-  if (mode === 'forgot' && options.passwordReset === false) updateResetAvailability();
   if (mode !== 'login') return;
   try {
     const account = await currentAccount();
