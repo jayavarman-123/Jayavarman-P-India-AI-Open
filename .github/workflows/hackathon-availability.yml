@@ -1,0 +1,48 @@
+name: Hackathon availability
+
+on:
+  schedule:
+    - cron: '7-57/10 4-23 27-31 12 *'
+      timezone: Asia/Kolkata
+    - cron: '7-57/10 4-23 * 1 *'
+      timezone: Asia/Kolkata
+  push:
+    branches: [main]
+    paths: [.github/workflows/hackathon-availability.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: krikbuzz-hackathon-availability
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      HEALTH_URL: https://krikbuzz-live-07w4.onrender.com/api/health
+    steps:
+      - name: Check the public Render service
+        shell: bash
+        run: |
+          today="$(TZ=Asia/Kolkata date +%Y%m%d)"
+          if (( today < 20261227 || today > 20270131 )); then
+            echo "The December 27–January 31 hackathon window is inactive."
+            exit 0
+          fi
+
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --connect-timeout 5 --max-time 10 "$HEALTH_URL" |
+              jq -e '.status == "ok"' >/dev/null 2>&1; then
+              echo "Krikbuzz Live is healthy."
+              exit 0
+            fi
+            if (( attempt < 5 )); then
+              sleep 15
+            fi
+          done
+
+          echo "::error::Krikbuzz Live did not return a healthy status."
+          exit 1
