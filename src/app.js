@@ -328,15 +328,26 @@ export async function createMatchServer({
       void passwordReset.issue(email).catch(() => console.warn(JSON.stringify({ event: 'password_reset_issue_failed' })));
     });
   });
+  app.post('/api/auth/password/verify', (req, res) => {
+    if (limit(req, res, resetConfirmLimit)) return;
+    if (!passwordReset.enabled) return fail(res, 503, 'Password reset emails are unavailable right now.');
+    const email = emailAddress(req.body?.email);
+    const code = req.body?.code;
+    if (!email || typeof code !== 'string' || !/^\d{6}$/.test(code)) return fail(res, 400, 'Enter the six-digit code.');
+    const resetToken = passwordReset.verify(email, code);
+    if (!resetToken) return fail(res, 400, 'That code is invalid or expired. Request a new code if needed.');
+    res.json({ resetToken });
+  });
   app.post('/api/auth/password/reset', async (req, res) => {
     if (limit(req, res, resetConfirmLimit)) return;
     if (!passwordReset.enabled) return fail(res, 503, 'Password reset emails are unavailable right now.');
     const email = emailAddress(req.body?.email);
-    const { code, password } = req.body ?? {};
-    if (!email || typeof code !== 'string' || !/^\d{8}$/.test(code) || !validPassword(password)) {
-      return fail(res, 400, 'Enter your email, eight-digit code and a password of 10–128 characters.');
+    const { resetToken, password } = req.body ?? {};
+    if (!email || !validPassword(password)) return fail(res, 400, 'Enter a password of 10–128 characters.');
+    if (typeof resetToken !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(resetToken) ||
+        !await passwordReset.reset(email, resetToken, password)) {
+      return fail(res, 410, 'Your reset session has expired. Request a new code.');
     }
-    if (!await passwordReset.reset(email, code, password)) return fail(res, 400, 'That code is invalid or expired. Request a new code if needed.');
     res.clearCookie(cookieName, cookieOptions(req));
     res.status(204).end();
   });

@@ -47,13 +47,15 @@
         <button class="button button-primary account-submit" id="send-reset" type="submit">Send reset code</button>
         <p class="provider-note" id="reset-unavailable" hidden>Reset emails aren’t set up on this site yet.</p>
       </form>
+      <form id="reset-code-form" class="account-form" method="post" action="/api/auth/password/verify" hidden>
+        <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" minlength="6" maxlength="6" required placeholder="000000"></label>
+        <button class="button button-primary account-submit" type="submit">Verify code</button>
+        <button type="button" class="text-button" id="reset-resend">Request another code</button>
+      </form>
       <form id="reset-form" class="account-form" method="post" action="/api/auth/password/reset" hidden>
-        <input name="email" type="hidden">
-        <label>Reset code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{8}" minlength="8" maxlength="8" required placeholder="8 digits"></label>
         <label>New password<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="128" required placeholder="At least 10 characters"></label>
         <label>Confirm new password<input name="confirmation" type="password" autocomplete="new-password" minlength="10" maxlength="128" required></label>
         <button class="button button-primary account-submit" type="submit">Reset password</button>
-        <button type="button" class="text-button" id="reset-resend">Request another code</button>
       </form>
       <button type="button" class="text-button back-to-signin" id="back-to-signin" hidden>Back to sign in</button>
       <form id="verify-form" class="account-form" method="post" action="/api/auth/email/verify" hidden>

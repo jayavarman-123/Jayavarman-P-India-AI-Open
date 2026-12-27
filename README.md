@@ -36,7 +36,8 @@ The public feed can be read without an account. API clients send `Authorization:
 | POST | `/api/auth/signup` | `{email,password,name}` | `{token,user}` |
 | POST | `/api/auth/login` | `{email,password}` | `{token,user}` |
 | POST | `/api/auth/password/forgot` | `{email}` | HTTP 202 with the same response for known and unknown addresses |
-| POST | `/api/auth/password/reset` | `{email,code,password}` | HTTP 204 after the password is updated |
+| POST | `/api/auth/password/verify` | `{email,code}` | `{resetToken}` after verifying the six-digit code |
+| POST | `/api/auth/password/reset` | `{email,resetToken,password}` | HTTP 204 after the password is updated |
 | GET | `/api/matches` | | `{matches}` with the latest score, prediction window and innings summary |
 | GET | `/api/matches/:id/balls?since=<seq>` | Exclusive cursor | `{balls}`, in sequence order |
 | GET | `/api/matches/:id/overs` | | `{game,deliveries}` for the current demo game |
@@ -71,7 +72,7 @@ The public link uses one free Render instance. It can sleep while idle, and its 
 
 ## Email sign-in and password recovery
 
-Open `/login` to sign in, create an account or choose **Forgot password?**. The score and Cricket Hub remain available to guests. Password recovery emails an eight-digit, one-time code that expires after 10 minutes. A successful reset ends existing sessions. To test locally, set `AUTH_EMAIL_MODE=local` in `.env` and run the app on loopback. Verification and reset codes are written to the Git-ignored `data/email-preview.jsonl`. Local mode sends no outbound email and is rejected in production.
+Open `/login` to sign in, create an account or choose **Forgot password?**. The score and Cricket Hub remain available to guests. Password recovery emails a six-digit, one-time code that expires after 10 minutes. After verification, a separate five-minute reset session allows the user to enter and confirm a new password. A successful reset ends existing sessions. To test locally, set `AUTH_EMAIL_MODE=local` in `.env` and run the app on loopback. Verification and reset codes are written to the Git-ignored `data/email-preview.jsonl`. Local mode sends no outbound email and is rejected in production.
 
 For real email delivery, set `AUTH_EMAIL_MODE=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_FROM`. Set `AUTH_CODE_SECRET` to a persistent random secret of at least 32 characters. Generate one privately using `node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"`. Store credentials in the hosting environment. Codes expire after 10 minutes. Resends use a 60-second cooldown and an hourly limit. Five failed guesses lock a code.
 

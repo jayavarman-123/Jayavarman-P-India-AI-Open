@@ -58,7 +58,7 @@ async function start(t, options = {}) {
   return { ...app, origin, request, post };
 }
 
-test('password recovery sends via Brevo and consumes the code with the password change', async t => {
+test('password recovery verifies a six-digit Brevo code before granting a single password change', async t => {
   const outbox = new EventEmitter();
   let time = Date.now();
   let count = 0;
@@ -80,9 +80,12 @@ test('password recovery sends via Brevo and consumes the code with the password 
   const app = await start(t, { email: { ...email, now: () => time } });
   const loginPage = await (await app.request('/login')).text();
   assert.match(loginPage, /Forgot password\?/);
+  assert.match(loginPage, /id="reset-code-form"[^>]*action="\/api\/auth\/password\/verify" hidden>[\s\S]*?pattern="\[0-9\]\{6\}"[\s\S]*?Verify code[\s\S]*?<\/form>/);
+  assert.match(loginPage, /id="reset-form"[^>]* hidden>[\s\S]*?New password[\s\S]*?Confirm new password/);
   assert.doesNotMatch(loginPage, /Sign in with (?:Google|Facebook)/i);
   const signup = await (await app.post('/api/auth/signup', fan)).json();
   const forgot = '/api/auth/password/forgot';
+  const verify = '/api/auth/password/verify';
   const reset = '/api/auth/password/reset';
   const sendCode = async () => {
     const sent = once(outbox, 'sent', { signal: AbortSignal.timeout(1000) });
@@ -92,8 +95,8 @@ test('password recovery sends via Brevo and consumes the code with the password 
     const [message] = await sent;
     assert.equal(message.subject, 'Your Krikbuzz Live password reset code');
     assert.deepEqual(message.to, [{ email: fan.email }]);
-    assert.match(message.textContent, /password reset code is \d{8}\./);
-    return message.textContent.match(/\b\d{8}\b/)[0];
+    assert.match(message.textContent, /password reset code is \d{6}\./);
+    return message.textContent.match(/\b\d{6}\b/)[0];
   };
   const unknown = await app.post(forgot, { email: 'missing@example.test' });
   assert.equal(unknown.status, 202);
@@ -102,17 +105,29 @@ test('password recovery sends via Brevo and consumes the code with the password 
   assert.equal((await app.post(forgot, { email: fan.email })).status, 202);
   assert.equal(count, 1);
   const password = 'changed-fixtures-password';
-  const change = code => app.post(reset, { email: fan.email, password, code });
-  const wrong = oldCode === '00000000' ? '00000001' : '00000000';
-  for (let i = 0; i < 5; i++) assert.equal((await change(wrong)).status, 400);
-  assert.equal((await change(oldCode)).status, 400);
+  const verifyCode = code => app.post(verify, { email: fan.email, code });
+  const change = resetToken => app.post(reset, { email: fan.email, password, resetToken });
+  const wrong = oldCode === '000000' ? '000001' : '000000';
+  for (let i = 0; i < 5; i++) assert.equal((await verifyCode(wrong)).status, 400);
+  assert.equal((await verifyCode(oldCode)).status, 400);
   time += 60_001;
   const expired = await sendCode();
   time += 10 * 60_000;
-  assert.equal((await change(expired)).status, 400);
+  assert.equal((await verifyCode(expired)).status, 400);
+  const expiring = await verifyCode(await sendCode());
+  assert.equal(expiring.status, 200);
+  const expiringGrant = (await expiring.json()).resetToken;
+  time += 5 * 60_000;
+  assert.equal((await change(expiringGrant)).status, 410);
   const code = await sendCode();
-  const outcomes = await Promise.all([change(code), change(code)]);
-  assert.deepEqual(outcomes.map(response => response.status).sort(), [204, 400]);
+  assert.equal((await app.post(reset, { email: fan.email, password, code })).status, 410);
+  const verifications = await Promise.all([verifyCode(code), verifyCode(code)]);
+  assert.deepEqual(verifications.map(response => response.status).sort(), [200, 400]);
+  const { resetToken } = await verifications.find(response => response.status === 200).json();
+  assert.match(resetToken, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal((await app.request('/api/auth/session', { token: signup.token })).status, 200);
+  const outcomes = await Promise.all([change(resetToken), change(resetToken)]);
+  assert.deepEqual(outcomes.map(response => response.status).sort(), [204, 410]);
   assert.equal((await app.request('/api/auth/session', { token: signup.token })).status, 401);
   assert.equal((await app.post('/api/auth/login', { email: fan.email, password: fan.password })).status, 401);
   const login = await app.post('/api/auth/login', { email: fan.email, password });
