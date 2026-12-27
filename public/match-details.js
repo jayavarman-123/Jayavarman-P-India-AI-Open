@@ -51,8 +51,10 @@ export function squadView(squads) {
     const card = element('article', undefined, 'match-detail-card');
     card.append(element('h3', team));
     const coachLine = element('p', undefined, 'detail-coach');
-    coachLine.append(element('span', coachLabel ?? 'Head coach', 'detail-kicker'));
-    coachLine.append(coach ? link(coach.name, coach.source) : element('span', 'Unavailable'));
+    coachLine.append(
+      element('span', coachLabel === 'Match coach' ? coachLabel : 'Head Coach', 'detail-kicker'),
+      element('span', coach?.name ?? 'Unavailable'),
+    );
     card.append(coachLine);
     if (xi.length) {
       card.append(playerList('Playing XI', xi.map(name => ({

@@ -33,7 +33,7 @@ function rosterGroup(title, players, squad) {
 function renderSquad() {
   const squad = team.squads.find(item => item.format === $('squad-format').value);
   $('squad-event').textContent = squad.event + ' · ' + dateLabel(squad.date);
-  const facts = [fact('National head coach', team.coach.name), fact('Captain', squad.captain), fact('Squad size', squad.squad.length)];
+  const facts = [fact('Head Coach', team.coach.name), fact('Captain', squad.captain), fact('Squad size', squad.squad.length)];
   if (squad.viceCaptain) facts.push(fact('Vice-captain', squad.viceCaptain));
   $('squad-facts').replaceChildren(...facts);
   $('squad-note').textContent = squad.note ?? '';
@@ -53,7 +53,6 @@ function renderSquad() {
   }
   const sources = [sourceLink(squad.selection, 'Squad announcement ↗')];
   if (squad.lineup && squad.lineup !== squad.selection) sources.push(sourceLink(squad.lineup, 'Match scorecard ↗'));
-  sources.push(sourceLink(team.coach.source, 'Coaching source ↗'));
   $('squad-sources').replaceChildren(...sources);
   const url = new URL(location.href);
   url.searchParams.set('format', squad.format);
