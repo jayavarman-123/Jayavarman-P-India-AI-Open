@@ -81,6 +81,62 @@ test('calendar identifies real international matches and enriches a recent resul
   assert.deepEqual(dateRange('29 January–2 February', season), { start: '2027-01-29', end: '2027-02-02' });
 });
 
+test('the active Test keeps its scheduled date range and publishes both teams’ innings without a provider key', async () => {
+  const testTour = 'New Zealand in Australia Test series';
+  const calendar = `<section><h3>New Zealand in Australia</h3>
+    <div class="hatnote"><a rel="mw:WikiLink" href="./New_Zealand_in_Australia_Test_series">Tour</a></div>
+    <table class="wikitable"><tbody>${columns}
+    <tr><td>3rd Test</td><td>26–30 December</td><td>Melbourne</td><td></td></tr>
+    </tbody></table></section>`;
+  const tour = `<section><h3>3rd Test</h3><div>
+    <table><tbody><tr><td>26–30 December 2026 <a href="https://www.espncricinfo.com/series/a-1234/match-5678/full-scorecard">Scorecard</a></td></tr></tbody></table>
+    <table><tbody>
+      <tr><td><b>Australia</b></td><td>v</td><td><b>New Zealand</b></td></tr>
+      <tr><td>228 (75.4 overs)<br>AB Batter 58 (125)</td><td></td><td>3/109 (45 overs)</td></tr>
+      <tr><td>8/315d (81.1 overs)</td><td></td><td></td></tr>
+    </tbody></table>
+    <table><tbody><tr><td><b>Stumps, Day 3</b><br>Melbourne</td></tr></tbody></table>
+    </div></section>`;
+  const [summary] = parseTour(tour, testTour, season);
+  assert.equal(summary.providerId, '5678');
+  assert.deepEqual(summary.score, [
+    { team: 'Australia', runs: 228, wickets: null, overs: '75.4' },
+    { team: 'New Zealand', runs: 109, wickets: 3, overs: '45' },
+    { team: 'Australia', runs: 315, wickets: 8, overs: '81.1', declared: true },
+  ]);
+  const store = openStore(':memory:');
+  let now = Date.parse('2026-12-28T06:00:00Z');
+  const feed = createInternationalFeed(store, { enabled: true, now: () => now, fetcher: async address => {
+    if (address.hostname === 'cricsheet.org') return new Response(zipSync({}));
+    return new Response(address.pathname.includes('New_Zealand_in_Australia') ? tour : calendar);
+  } });
+  try {
+    for (let attempt = 0; !feed.overview().status.calendar.updatedAt && attempt < 50; attempt++) await delay(10);
+    const initial = feed.overview();
+    assert.equal(initial.status.liveConfigured, false);
+    assert.equal(initial.live.length, 1);
+    assert.equal(initial.upcoming.length, 0);
+    assert.equal(initial.results.length, 0);
+    const [current] = initial.live;
+    assert.equal(current.endDate, '2026-12-30');
+    assert.equal(current.liveDetail, 'Stumps, Day 3');
+    assert.equal(feed.match(current.id).score[1].runs, 109);
+    now += 4 * 60_000;
+    assert.equal(feed.overview().live[0].scoreDelayed, true);
+    now = Date.parse('2026-12-31T12:00:00Z');
+    assert.equal(feed.overview().live.length, 0);
+    assert.equal(feed.match(current.id).status, 'pending');
+    const completedTour = tour.replace('Stumps, Day 3', 'Australia won by 12 runs');
+    const [fixture] = parseCalendar(calendar, season, '2026-12-26', '2026-12-31');
+    const [result] = applyTourSummaries([fixture], new Map([[testTour, parseTour(completedTour, testTour, season)]]));
+    assert.equal(result.status, 'completed');
+    assert.equal(result.result, 'Australia won by 12 runs');
+  } finally {
+    feed.stop();
+    store.db.close();
+  }
+});
+
 test('archive discards club matches and scorecards count legal overs, extras and credited wickets correctly', () => {
   const zip = zipSync({ '1.json': strToU8(JSON.stringify(archive())), '2.json': strToU8(JSON.stringify(archive('club'))) });
   const matches = readCricsheetArchive(zip);

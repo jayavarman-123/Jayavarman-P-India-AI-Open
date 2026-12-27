@@ -127,8 +127,42 @@ function validTeams(teams) {
 
 function resultStatus(result) {
   if (/\bpostponed\b/i.test(result)) return 'postponed';
-  if (/\b(?:won|win|beat|by|drawn|tied|abandoned|cancelled|canceled|forfeit|no result|no play)\b/i.test(result)) return 'completed';
+  if (/\b(?:won|win|beat|drawn|tied|abandoned|cancelled|canceled|forfeit|no result)\b|\bby\s+\d+\s+(?:runs?|wickets?)\b/i.test(result)) return 'completed';
   return 'scheduled';
+}
+
+const livePhase = /^(?:stumps|lunch|tea|drinks|innings break|rain delay|bad light|play suspended|in progress|live)(?:\s*[,–-]?\s*day\s+\d+)?\b/i;
+const inningsTotal = /^(\d{1,4})(?:\s*\/\s*(\d{1,4}))?\s*(d|declared|all out)?\s*\((\d{1,3}(?:\.[0-5])?)\s+overs?\)/i;
+
+function readTourScorecard(tables, format, date) {
+  const [headline, ...scoreRows] = tableRows(tables[1]).map(row => children(row, 'td'));
+  if (headline?.length !== 3) return null;
+  const names = [headline[0], headline[2]].map(cell => teamName(words(first(cell, node => node.tagName === 'b'))));
+  if (!validTeams(names)) return null;
+  const rawScores = [headline, ...scoreRows].filter(row => row.length === 3).flatMap(row => [0, 2].flatMap((side, index) => {
+    const heading = row === headline ? first(row[side], node => node.tagName === 'b') : undefined;
+    const total = inningsTotal.exec(words(row[side], heading));
+    return total ? [{ team: names[index], total }] : [];
+  }));
+  // Some tour pages use Australia's wickets/runs convention for both teams.
+  const wicketsFirst = rawScores.some(({ total }) => total[2] && Number(total[1]) <= 10 && Number(total[2]) > 10) &&
+    !rawScores.some(({ total }) => total[2] && Number(total[1]) > 10 && Number(total[2]) <= 10);
+  const score = rawScores.flatMap(({ team, total: [, left, right, modifier, overs] }) => {
+    const [runs, wickets] = wicketsFirst && right ? [Number(right), Number(left)]
+      : [Number(left), right ? Number(right) : modifier?.toLowerCase() === 'all out' ? 10 : null];
+    if (wickets > 10) return [];
+    return [{ team, runs, wickets, overs, ...(modifier && /^(?:d|declared)$/i.test(modifier) ? { declared: true } : {}) }];
+  });
+  const scorecardLink = first(tables[0], node => node.tagName === 'a' && /scorecard/i.test(words(node)));
+  const official = safeHttps(attribute(scorecardLink, 'href'));
+  const providerId = official?.pathname.match(/(?:\/match\/|-)(\d+)(?:\.html|\/(?:live-cricket-score|full-scorecard|scorecard)\/?|\/?)$/)?.[1] ?? null;
+  const detail = words(tables[2]);
+  const matchState = words(first(tables[2], node => node.tagName === 'b'));
+  const result = resultStatus(matchState) === 'completed' ? matchState : '';
+  const liveDetail = result ? '' : livePhase.exec(matchState || detail)?.[0] ?? '';
+  const playerOfMatch = detail.match(/Player of the match:\s*(.+?)(?:\s*\([^)]{2,18}\))?(?:$|\s+Player of the series:)/i)?.[1]?.slice(0, 80);
+  return { teams: names, date, format, score, result, liveDetail, playerOfMatch: playerOfMatch ? [playerOfMatch] : [],
+    providerId, scorecardUrl: official?.href ?? null };
 }
 
 export function parseCalendar(html, season, from, to) {
@@ -192,33 +226,10 @@ export function parseTour(html, title, season) {
     const tables = children(group, 'table');
     const date = dateRange(words(tables[0]), season);
     if (!date) continue;
-    const sums = children(tableRows(tables[1])[0], 'td');
-    if (sums.length !== 3) continue;
-    const innings = [];
-    const names = [sums[0], sums[2]].map(cell => {
-      const country = first(cell, node => node.tagName === 'b');
-      const name = teamName(words(country));
-      const text = words(cell, country);
-      for (const part of text.matchAll(/\b(\d{1,4})(?:\s*\/\s*(\d{1,2}))?\s*(?:declared|d)?\s*\((\d{1,3}(?:\.[0-5])?)\s+overs?\)/gi)) {
-        const [, runs, wickets, overs] = part;
-        innings.push({ team: name, runs: Number(runs), wickets: wickets === undefined ? null : Number(wickets), overs });
-      }
-      return name;
-    });
-    if (!validTeams(names)) continue;
-    const scorecardLink = first(tables[0], node => node.tagName === 'a' && /scorecard/i.test(words(node)));
-    const official = safeHttps(attribute(scorecardLink, 'href'));
-    const providerId = official?.pathname.match(/-(\d+)(?:\/|$)/)?.[1] ?? null;
-    const detail = words(tables[2]);
-    const playerOfMatch = detail.match(/Player of the match:\s*(.+?)(?:\s*\([^)]{2,18}\))?(?:$|\s+Player of the series:)/i)?.[1]?.slice(0, 80);
-    const endResult = words(first(tables[2], node => node.tagName === 'b'));
     const format = matchFormat(tag[1] || tag[2]);
     if (!format) continue;
-    scorecards.push({
-      teams: names, date: date.start, format, score: innings, playerOfMatch: playerOfMatch ? [playerOfMatch] : [],
-      result: resultStatus(endResult) === 'completed' ? endResult : '',
-      providerId, scorecardUrl: official?.href ?? null, source,
-    });
+    const scorecard = readTourScorecard(tables, format, date.start);
+    if (scorecard) scorecards.push({ ...scorecard, source });
   }
   return scorecards;
 }
@@ -229,9 +240,11 @@ export function applyTourSummaries(matches, detailsByTour) {
     const found = summaries.find(summary => summary.format === match.format && summary.date === match.date &&
       matchKey({ ...summary, division: match.division }) === matchKey(match));
     if (!found) return match;
+    const ongoing = match.status === 'scheduled' && found.score.length > 0;
     return {
       ...match, score: found.score, playerOfMatch: found.playerOfMatch,
-      result: found.result || match.result, status: found.result ? 'completed' : match.status,
+      result: found.result || match.result, status: found.result ? 'completed' : ongoing ? 'live' : match.status,
+      ...(ongoing ? { liveDetail: found.liveDetail, scoreMode: 'published', scoreCheckedAt: found.checkedAt } : {}),
       providerId: found.providerId, scorecardUrl: found.scorecardUrl, sources: [...match.sources, found.source],
     };
   });

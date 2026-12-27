@@ -6,7 +6,7 @@ import { findInternationalMatches } from './match-search.js';
 
 const divisions = { mens: 'Men’s', womens: 'Women’s' };
 const statuses = {
-  live: 'Live', scheduled: 'Scheduled', completed: 'Result', pending: 'Awaiting update', postponed: 'Postponed',
+  live: 'Live', scheduled: 'Scheduled', completed: 'Result', pending: 'Score pending', postponed: 'Postponed',
 };
 const matchViews = { live: 'Live matches', upcoming: 'Schedule', results: 'Results' };
 const timeFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -52,9 +52,11 @@ function scoreText(row) {
 }
 
 function dateText(match) {
-  if (match.startsAt) return timeFormat.format(new Date(match.startsAt));
-  return match.date === match.endDate ? dateLabel(match.date) : dateLabel(match.date) + ' – ' + dateLabel(match.endDate);
+  if (match.date !== match.endDate) return dateLabel(match.date) + ' – ' + dateLabel(match.endDate);
+  return match.startsAt ? timeFormat.format(new Date(match.startsAt)) : dateLabel(match.date);
 }
+
+const matchStatus = match => match.status === 'live' && (offlineCopy || match.scoreDelayed) ? 'Last score' : statuses[match.status];
 
 function cardFor(match, showSeries = false) {
   const card = element('article', undefined, 'international-card');
@@ -65,14 +67,17 @@ function cardFor(match, showSeries = false) {
   button.setAttribute('aria-controls', 'match-detail');
 
   const top = element('div', undefined, 'match-card-top');
-  const state = element('span', statuses[match.status], 'status-label');
+  const state = element('span', matchStatus(match), 'status-label');
   state.dataset.status = match.status;
   top.append(element('span', label(match) + (match.label ? ' · ' + match.label : '')), state);
 
   const teams = element('div', undefined, 'card-teams');
   for (const name of match.teams) {
     const row = element('p', undefined, 'card-team');
-    const totals = (match.score ?? []).filter(score => score.team === name).map(scoreText).filter(Boolean);
+    const totals = (match.score ?? []).filter(score => score.team === name).map(score => {
+      const total = scoreText(score);
+      return total && score.overs != null && match.status === 'live' ? total + ' (' + score.overs + ' ov)' : total;
+    }).filter(Boolean);
     row.append(element('span', name));
     if (totals.length) row.append(element('strong', totals.join(' & '), 'card-totals'));
     teams.append(row);
@@ -96,8 +101,8 @@ function renderList() {
     button.setAttribute('aria-pressed', String(button.dataset.phase === phase));
   }
   if (!data) return;
-  const liveAvailable = !offlineCopy && data.status.liveConfigured && !data.status.live.stale;
-  const live = liveAvailable ? data.live : [];
+  const live = data.live;
+  const liveAvailable = live.length > 0 || (!offlineCopy && data.status.liveConfigured && !data.status.live.stale);
   $('live-count').hidden = !liveAvailable;
   $('live-count').textContent = live.length;
   const format = $('match-format').value;
@@ -105,7 +110,7 @@ function renderList() {
   const query = $('match-search').value.trim();
   const { rows, groups, searching } = findInternationalMatches({ ...data, live }, phase, { format, division, query });
   if (searching) $('matches-heading').textContent = 'Search results';
-  const key = JSON.stringify([phase, selected, searching, rows]);
+  const key = JSON.stringify([phase, selected, searching, offlineCopy, rows]);
   if (lastRows !== key) {
     const focused = document.activeElement?.dataset.match;
     const list = $('match-list');
@@ -133,7 +138,8 @@ function renderList() {
   }
   if (rows.length) return;
   if (searching) message.textContent = data.status.syncing ? 'Loading matches for your search…' : 'No matches found. Try a different team, series, or filter.';
-  else if (phase === 'live' && !liveAvailable) message.textContent = 'Live international scores are currently unavailable.';
+  else if (phase === 'live' && !liveAvailable) message.textContent = data.status.syncing
+    ? 'Checking for international scores…' : 'No live international scores have been published yet.';
   else if (format || division) message.textContent = 'No matches fit these filters.';
   else if (phase === 'live') message.textContent = 'No international matches are live right now.';
   else if (data.status.syncing) message.textContent = 'Syncing international matches…';
@@ -248,7 +254,7 @@ function renderDetail(announce) {
   $('detail-status').hidden = true;
   $('detail-offline').hidden = !detailOffline;
   updateAskContext(detail.teams);
-  const status = element('p', detail.result || (detail.status === 'pending' ? 'Result awaiting publication' : statuses[detail.status]), 'card-result');
+  const status = element('p', detail.result || detail.liveDetail || matchStatus(detail), 'card-result');
   status.dataset.status = detail.status;
   const body = [status, facts(detail)];
   if (detail.scorecard.length) {
@@ -257,10 +263,11 @@ function renderDetail(announce) {
     body.push(...cards);
   } else if (detail.score.length) {
     body.push(...detail.score.map(innings => element('p', inningsLabel(innings), 'card-result')));
-    body.push(element('p', 'Innings totals are available. Detailed batting and bowling figures depend on source coverage.', 'card-meta'));
   } else {
-    body.push(element('p', 'Scores will appear when supplied by the match sources.', 'card-meta'));
+    body.push(element('p', detail.status === 'scheduled' ? 'The match has yet to start.' : 'A score has yet to be published.', 'card-meta'));
   }
+  if (detail.status === 'live' && detail.scoreCheckedAt) body.push(element('p',
+    (detailOffline || detail.scoreDelayed ? 'Last score check ' : 'Score checked ') + timeFormat.format(new Date(detail.scoreCheckedAt)), 'card-meta'));
   $('detail-body').replaceChildren(...body);
   $('detail-squads').replaceChildren(detail.squads?.length ? squadView(detail.squads)
     : element('p', 'Squad data is unavailable for this match.', 'empty'));
@@ -347,7 +354,7 @@ async function load() {
     $('retry-matches').hidden = false;
   } finally {
     loading = false;
-    if (!document.hidden) timer = setTimeout(load, data?.status.syncing ? 3000 : 30_000);
+    if (!document.hidden) timer = setTimeout(load, data?.status.syncing ? 3000 : data?.live.length ? 15_000 : 30_000);
   }
 }
 

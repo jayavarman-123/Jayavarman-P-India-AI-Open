@@ -8,6 +8,7 @@ const agent = 'KrikbuzzLive/1.0 (https://github.com/jayavarman-123/India-AI-Open
 const calendarMs = 5 * 60_000;
 const archiveMs = 3 * 60 * 60_000;
 const liveMs = 60_000;
+const scoreDelayMs = 3 * liveMs;
 
 export async function getBytes(url, limit, fetcher, headers = {}, timeoutMs = 9_000) {
   let current = new URL(url);
@@ -51,29 +52,54 @@ export async function getBytes(url, limit, fetcher, headers = {}, timeoutMs = 9_
   throw new Error('Feed redirected too many times.');
 }
 
-async function fetchCalendar(now, fetcher) {
+const playingWindow = (match, day) => match.date <= day && day <= match.endDate &&
+  ['scheduled', 'live'].includes(match.status);
+
+async function cachedPage(cache, key, now, interval, read) {
+  const previous = cache.get(key);
+  if (previous && now - previous.time < interval) return previous.entries;
+  try {
+    const entries = await read();
+    cache.set(key, { time: now, entries });
+    return entries;
+  } catch (error) {
+    if (previous) return previous.entries;
+    throw error;
+  }
+}
+
+async function fetchCalendar(now, fetcher, seasonPages, tourPages) {
+  const today = dayStamp(now);
   const from = dayStamp(now - 18 * dayInMs);
   const to = dayStamp(now + 42 * dayInMs);
   const seasons = [
-    ...new Map([from, dayStamp(now), to].map(seasonAt).map(season => [season.title, season])).values(),
+    ...new Map([from, today, to].map(seasonAt).map(season => [season.title, season])).values(),
   ];
-  const seasonResults = await Promise.allSettled(seasons.map(async season => {
+  for (const title of seasonPages.keys()) if (!seasons.some(season => season.title === title)) seasonPages.delete(title);
+  const seasonResults = await Promise.allSettled(seasons.map(season => cachedPage(seasonPages, season.title, now, calendarMs, async () => {
     const html = (await getBytes(wikiEndpoint(season.title), 2_500_000, fetcher)).toString('utf8');
     return parseCalendar(html, season, from, to);
-  }));
+  })));
   const matches = [...new Map(seasonResults.flatMap(result => result.status === 'fulfilled' ? result.value : [])
     .map(match => [match.id, match])).values()];
   if (!matches.length) throw new Error('International calendar was empty or unavailable.');
   const candidates = matches.filter(match => match.tour && match.date >= dayStamp(now - 8 * dayInMs) &&
       match.date <= dayStamp(now + 8 * dayInMs))
-    .sort((a, b) => Math.abs(Date.parse(a.date) - now) - Math.abs(Date.parse(b.date) - now));
-  const tours = [...new Map(candidates.map(match => [match.tour, match])).values()].slice(0, 8);
+    .sort((a, b) => Number(playingWindow(b, today)) - Number(playingWindow(a, today)) ||
+      Math.abs(Date.parse(a.date) - now) - Math.abs(Date.parse(b.date) - now));
+  // Keep the current match first when a tour also has earlier and later fixtures.
+  const tours = [...new Set(candidates.map(match => match.tour))].slice(0, 8);
+  for (const title of tourPages.keys()) if (!tours.includes(title)) tourPages.delete(title);
   const details = new Map();
   // Keep the number of concurrent requests to Wikimedia small.
   for (let index = 0; index < tours.length; index += 2) {
-    await Promise.allSettled(tours.slice(index, index + 2).map(async match => {
-      const html = (await getBytes(wikiEndpoint(match.tour), 2_000_000, fetcher)).toString('utf8');
-      details.set(match.tour, parseTour(html, match.tour, seasonAt(match.date)));
+    await Promise.allSettled(tours.slice(index, index + 2).map(async title => {
+      const match = candidates.find(entry => entry.tour === title);
+      const entries = await cachedPage(tourPages, title, now, playingWindow(match, today) ? liveMs : calendarMs, async () => {
+        const html = (await getBytes(wikiEndpoint(title), 2_000_000, fetcher)).toString('utf8');
+        return parseTour(html, title, seasonAt(match.date)).map(summary => ({ ...summary, checkedAt: new Date(now).toISOString() }));
+      });
+      details.set(title, entries);
     }));
   }
   return applyTourSummaries(matches, details);
@@ -103,6 +129,8 @@ function mergeSources(calendar, archive, live) {
     const merged = {
       ...previous, ...document, id, result: document.result || previous?.result || '',
       status: sourceStatus, score: mainScores ?? [], tour: previous?.tour ?? null,
+      label: document.label || previous?.label || '',
+      ...(document.sportEventId && document.score?.length ? { scoreMode: 'feed', scoreCheckedAt: document.scoreCheckedAt } : {}),
       endDate: previous?.endDate > document.endDate ? previous.endDate : document.endDate,
       playerOfMatch: document.playerOfMatch?.length ? document.playerOfMatch : previous?.playerOfMatch ?? [],
       sources: [...new Map([...(previous?.sources ?? []), ...document.sources].map(source => [source.name, source])).values()],
@@ -135,6 +163,8 @@ export function createInternationalFeed({ sql }, {
   const timers = new Set();
   let activeRefreshes = 0;
   let index;
+  const seasonPages = new Map();
+  const tourPages = new Map();
 
   function current() {
     const live = saved.get('live');
@@ -155,10 +185,13 @@ export function createInternationalFeed({ sql }, {
       const previous = new Map((saved.get(source)?.entries ?? []).map(match => [match.id, match]));
       entries = entries.map(match => {
         const old = previous.get(match.id);
-        if (!old?.score?.length || match.score?.length || old.status !== match.status || old.result !== match.result) return match;
+        const keepLiveScore = old?.status === 'live' && match.status === 'scheduled' && playingWindow(match, dayStamp(time));
+        if (!old?.score?.length || match.score?.length || (!keepLiveScore && (old.status !== match.status || old.result !== match.result))) return match;
         return {
           ...match, score: old.score, playerOfMatch: old.playerOfMatch, scorecardUrl: old.scorecardUrl,
           providerId: old.providerId, sources: old.sources,
+          ...(keepLiveScore ? { status: old.status, liveDetail: old.liveDetail, scoreMode: old.scoreMode,
+            scoreCheckedAt: old.scoreCheckedAt } : {}),
         };
       });
     }
@@ -179,6 +212,7 @@ export function createInternationalFeed({ sql }, {
         const entries = await read();
         persist(source, entries);
         if (source === 'live' && !entries.some(match => match.status === 'live')) delay = 5 * interval;
+        if (source === 'calendar' && !entries.some(match => playingWindow(match, dayStamp(now())))) delay = calendarMs;
       } catch (error) {
         if (!stopped) console.warn(JSON.stringify({ event: 'international_feed_refresh_failed', source, error: error.message }));
       } finally {
@@ -201,7 +235,7 @@ export function createInternationalFeed({ sql }, {
   }
 
   if (enabled) {
-    refresh('calendar', calendarMs, () => fetchCalendar(now(), fetcher));
+    refresh('calendar', liveMs, () => fetchCalendar(now(), fetcher, seasonPages, tourPages));
     refresh('archive', archiveMs, async () => readCricsheetArchive(await getBytes(archiveUrl, 4_000_000, fetcher)));
     if (liveKey) {
       const base = 'https://api.sportradar.com/cricket-' + liveAccess + '2/en/';
@@ -215,7 +249,10 @@ export function createInternationalFeed({ sql }, {
         const stamps = await Promise.allSettled(candidates.slice(0, 6).map(({ entry, match }) =>
           read('matches/' + encodeURIComponent(match.sportEventId) + '/summary.json')
             .then(summary => normalizeLiveEvent(entry, summary) ?? match)));
-        return candidates.map(({ match }, index) => stamps[index]?.status === 'fulfilled' ? stamps[index].value : match);
+        const scoreCheckedAt = new Date(now()).toISOString();
+        return candidates.map(({ match }, index) => ({
+          ...(stamps[index]?.status === 'fulfilled' ? stamps[index].value : match), scoreCheckedAt,
+        }));
       });
     }
   }
@@ -229,7 +266,11 @@ export function createInternationalFeed({ sql }, {
   }
 
   function withFreshStatus(match, today) {
-    if (match.status === 'scheduled' && match.date < today) return { ...match, status: 'pending' };
+    if ((match.status === 'scheduled' && match.date < today) ||
+        (match.status === 'live' && match.scoreMode === 'published' && match.endDate < today)) return { ...match, status: 'pending' };
+    if (match.status === 'live' && match.scoreCheckedAt && now() - Date.parse(match.scoreCheckedAt) > scoreDelayMs) {
+      return { ...match, scoreDelayed: true };
+    }
     return match;
   }
 
@@ -249,7 +290,7 @@ export function createInternationalFeed({ sql }, {
         status: {
           enabled, syncing: enabled && !saved.get('calendar') && activeRefreshes > 0, liveConfigured: Boolean(liveKey),
           calendar: freshness('calendar', 3 * calendarMs), archive: freshness('archive', 3 * archiveMs),
-          live: freshness('live', 5 * liveMs),
+          live: { ...freshness('live', 5 * liveMs), published: liveMatches.some(match => match.scoreMode === 'published') },
         },
       };
     },
