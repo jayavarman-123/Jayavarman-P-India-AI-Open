@@ -22,7 +22,26 @@ export function createCommentary({ sql }, ai) {
     cache.set(row.facts, row.line);
   }
   const nextTry = new Map();
+  const pending = new Map();
+  let queue = Promise.resolve();
   let stopped = false;
+
+  function generateTemplate(ball, facts) {
+    const work = queue.then(async () => {
+      if (stopped) return null;
+      nextTry.set(facts, Date.now() + 60_000);
+      const line = await ai.commentary(grammar(ball));
+      if (!line || stopped) return null;
+      sql('INSERT OR REPLACE INTO generated_commentary(version, facts, line) VALUES (?, ?, ?)').run(cacheVersion, facts, line);
+      cache.set(facts, line);
+      nextTry.delete(facts);
+      return line;
+    }).finally(() => pending.delete(facts));
+    pending.set(facts, work);
+    queue = work.catch(() => {});
+    return work;
+  }
+
   return {
     line(ball) {
       const cached = cache.get(templateKey(ball));
@@ -32,14 +51,10 @@ export function createCommentary({ sql }, ai) {
     async generate(ball) {
       if (!ai.configured || stopped || ball.commentarySource === 'llm') return null;
       const facts = templateKey(ball);
-      if (Date.now() < (nextTry.get(facts) ?? 0)) return null;
-      nextTry.set(facts, Date.now() + 60_000);
-      const line = await ai.commentary(grammar(ball));
-      if (!line || stopped) return null;
-      sql('INSERT OR REPLACE INTO generated_commentary(version, facts, line) VALUES (?, ?, ?)').run(cacheVersion, facts, line);
-      cache.set(facts, line);
-      nextTry.delete(facts);
-      return line.replaceAll('{batter}', ball.batter);
+      const existing = pending.get(facts);
+      if (!existing && Date.now() < (nextTry.get(facts) ?? 0)) return null;
+      const line = await (existing ?? generateTemplate(ball, facts));
+      return line?.replaceAll('{batter}', ball.batter) ?? null;
     },
     stop() { stopped = true; },
   };

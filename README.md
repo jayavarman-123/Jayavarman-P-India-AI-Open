@@ -67,6 +67,8 @@ The prediction buckets are `0-5`, `6-10`, and `11+`. A correct prediction earns 
 | Offline scorecard | PWA caches the demo scorecard and up to 20 previously opened international scorecards. |
 | Wicket push notifications | Opt-in per device. The Render Blueprint provisions a persistent VAPID identity. Requires a compatible browser. |
 
+The public link uses one free Render instance. It can sleep while idle, and its local SQLite file can be lost on a restart or redeploy. The persistent-disk Blueprint and the Docker volume support the durable deployment. The browser distinguishes a fresh database from an ordinary reconnect so it can recover the current score without getting stuck on an old sequence. [Render free web service limits](https://render.com/docs/free#free-web-services).
+
 ## Email sign-in and password recovery
 
 Open `/login` to sign in, create an account or choose **Forgot password?**. The score and Cricket Hub remain available to guests. Password recovery emails an eight-digit, one-time code that expires after 10 minutes. A successful reset ends existing sessions. To test locally, set `AUTH_EMAIL_MODE=local` in `.env` and run the app on loopback. Verification and reset codes are written to the Git-ignored `data/email-preview.jsonl`. Local mode sends no outbound email and is rejected in production.
@@ -138,6 +140,8 @@ The optional `/api/voice` endpoint for API clients uses an OpenAI-compatible tra
 ## AI usage log
 
 The server accepts an OpenAI-compatible chat-completions provider. Set `AI_BASE_URL` to the provider's API root and `AI_MODEL` to a chat model available on your account. The default API root is Groq. Requests have a 2.2-second timeout and share a maximum of eight in-flight model calls. Provider credentials stay on the server.
+
+For Groq's free plan, create a key and set `AI_API_KEY`, `AI_MODEL=openai/gpt-oss-20b` and `AI_BASE_URL=https://api.groq.com/openai/v1` in Render's **Environment** page. Save and deploy together. The provider's free request limit applies to chat moderation and unfamiliar Ask questions, while repeated ball outcomes reuse previously validated model templates. [Groq API keys](https://console.groq.com/keys) · [Groq rate limits](https://console.groq.com/docs/rate-limits).
 
 Set `ASK_AI_API_KEY`, `ASK_AI_MODEL` and, when needed, `ASK_AI_BASE_URL` to enable a separate model for Ask. This keeps its budget independent of commentary and moderation. The model selects relevant passage IDs from retrieved cricket articles. The server renders the selected source text and discards invalid model output. Structured figures come directly from the tables. [Gemini OpenAI compatibility](https://ai.google.dev/gemini-api/docs/openai).
 

@@ -34,8 +34,10 @@ async function start(t, options = {}) {
   return { ...app, url, request, post };
 }
 
-async function connect(t, url, since = 0) {
-  const ws = new WebSocket(url.replace('http:', 'ws:') + '/ws?matchId=demo&since=' + since);
+async function connect(t, url, since = 0, streamId) {
+  const query = new URLSearchParams({ matchId: 'demo', since });
+  if (streamId) query.set('streamId', streamId);
+  const ws = new WebSocket(url.replace('http:', 'ws:') + '/ws?' + query);
   t.after(() => ws.terminate());
   const messages = [];
   ws.on('message', raw => messages.push({ ...JSON.parse(raw), received: performance.now() }));
@@ -229,8 +231,10 @@ test('restart preserves sequence, users, predictions and chat history on disk', 
     assert.equal((await before.post(match + '/predictions', { innings: 1, over: 1, bucket: '6-10' }, token)).status, 201);
     assert.equal((await before.post(match + '/chat', { text: 'See you after the restart' }, token)).status, 201);
     for (let i = 0; i < 6; i++) before.simulate();
+    const original = (await before.request(match + '/head')).data;
     await before.stop();
     after = await start(t, { databasePath });
+    assert.deepEqual((await after.request(match + '/head')).data, original);
     assert.equal((await login(after, fan)).user.id, user.id);
     assert.deepEqual((await after.request(match + '/balls?since=3')).data.balls.map(ball => ball.seq), [4, 5, 6]);
     assert.equal((await after.request(match + '/leaderboard')).data.leaderboard[0].points, 10);
@@ -241,6 +245,24 @@ test('restart preserves sequence, users, predictions and chat history on disk', 
     await before?.stop();
     await rm(directory, { recursive: true, force: true, maxRetries: 3 });
   }
+});
+
+test('a reconnect using a replaced database cursor resumes from a fresh snapshot', async t => {
+  const previous = await start(t);
+  for (let i = 0; i < 3; i++) previous.simulate();
+  const old = (await previous.request(match + '/head')).data;
+  const current = await start(t);
+  current.simulate();
+  const snapshot = (await current.request('/api/matches')).data.matches[0];
+  assert.notEqual(snapshot.streamId, old.streamId);
+  const stale = await connect(t, current.url, old.seq, old.streamId);
+  const reset = await stale.matching(message => message.type === 'reset');
+  assert.equal(reset.streamId, snapshot.streamId);
+  const recovered = await connect(t, current.url, snapshot.latestBall.seq, snapshot.streamId);
+  await recovered.matching(message => message.type === 'ready' && message.seq === 1);
+  current.simulate();
+  await recovered.matching(message => message.type === 'ball' && message.seq === 2);
+  assert.deepEqual(stale.messages.map(message => message.type), ['reset']);
 });
 
 test('AI commentary cannot delay the live ball or inject numbers into score answers', async t => {
@@ -275,12 +297,16 @@ test('AI commentary cannot delay the live ball or inject numbers into score answ
     assert.ok(event.received - initiated < 1000);
     assert.equal(event.score.runs, 4);
     assert.equal(event.commentarySource, 'rules');
+    const following = app.simulate();
+    await client.matching(message => message.type === 'ball' && message.seq === following.seq);
     commentary.resolve(template);
     const update = await client.matching(message => message.type === 'commentary' && message.seq === ball.seq);
     assert.equal(update.commentary, template.replace('{batter}', ball.batter));
+    const followingUpdate = await client.matching(message => message.type === 'commentary' && message.seq === following.seq);
+    assert.equal(followingUpdate.commentary, template.replace('{batter}', following.batter));
     for (const question of ['Which player has accumulated the most runs so far?', 'Among the batters, who has the most runs?']) {
       const { data: asked } = await app.post(match + '/ask', { question });
-      assert.equal(asked.answer, ball.batter + ' leads with 4 runs.');
+      assert.equal(asked.answer, ball.batter + ' leads with 8 runs.');
     }
     const { data: mislabeled } = await app.post(match + '/ask', { question: 'How many dismissals have we seen?' });
     assert.match(mislabeled.answer, /don’t have data/);
@@ -293,7 +319,7 @@ test('AI commentary cannot delay the live ball or inject numbers into score answ
     assert.equal(next.commentary, template.replace('{batter}', next.batter));
     assert.equal(generations, 1);
     const replay = await app.request(match + '/balls?since=0');
-    assert.deepEqual(replay.data.balls.map(row => row.commentarySource), ['llm', 'llm']);
+    assert.deepEqual(replay.data.balls.map(row => row.commentarySource), ['llm', 'llm', 'llm']);
   } finally {
     commentary.resolve(template);
   }

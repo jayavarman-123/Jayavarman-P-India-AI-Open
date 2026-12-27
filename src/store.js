@@ -51,6 +51,9 @@ export function openStore(path) {
       runs INTEGER NOT NULL, payload TEXT NOT NULL, commentary TEXT NOT NULL,
       commentary_source TEXT NOT NULL, PRIMARY KEY(match_id, seq)
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS match_streams (
+      match_id TEXT PRIMARY KEY, stream_id TEXT NOT NULL
+    ) STRICT;
     CREATE INDEX IF NOT EXISTS balls_by_over ON balls(match_id, innings, over);
     CREATE TABLE IF NOT EXISTS generated_commentary (
       version INTEGER NOT NULL, facts TEXT NOT NULL, line TEXT NOT NULL, PRIMARY KEY(version, facts)

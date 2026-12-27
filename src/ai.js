@@ -4,6 +4,7 @@ const intents = ['top_scorer', 'score', 'wickets', 'run_rate', 'chase', 'result'
 
 export function createAI({ key, model, baseUrl, structuredCommentary = false, fetcher = fetch }) {
   const configured = Boolean(key && model);
+  const groqReasoning = baseUrl?.startsWith('https://api.groq.com/') && /^openai\/gpt-oss-(?:20b|120b)$/.test(model);
   // Reserve one slot each for commentary and summaries during fan traffic spikes.
   const active = { ball: 0, summary: 0, interactive: 0 };
   let retryAt = 0;
@@ -17,7 +18,9 @@ export function createAI({ key, model, baseUrl, structuredCommentary = false, fe
         method: 'POST', signal: AbortSignal.timeout(2200),
         headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model, temperature: 0, max_completion_tokens: maxTokens, ...(format ? { response_format: format } : {}),
+          model, temperature: 0, max_completion_tokens: groqReasoning ? 512 : maxTokens,
+          ...(groqReasoning ? { reasoning_effort: 'low', include_reasoning: false } : {}),
+          ...(format ? { response_format: format } : {}),
           messages: [
             { role: 'system', content: system },
             { role: 'user', content: JSON.stringify(data) },

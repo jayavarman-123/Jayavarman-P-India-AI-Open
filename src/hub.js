@@ -9,7 +9,7 @@ export function sequence(value) {
   return Number.isSafeInteger(number) ? number : null;
 }
 
-export function createHub(server, { getLatest, readAfter, publicOrigin, onError = console.error }) {
+export function createHub(server, { getLatest, getStreamId, readAfter, publicOrigin, onError = console.error }) {
   const hub = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const live = new Set();
 
@@ -74,7 +74,13 @@ export function createHub(server, { getLatest, readAfter, publicOrigin, onError 
     if (url.pathname !== '/ws' || url.searchParams.get('matchId') !== 'demo') return reject(socket, '404 Not Found');
     if (publicOrigin && req.headers.origin && req.headers.origin !== publicOrigin) return reject(socket, '403 Forbidden');
     const cursor = sequence(url.searchParams.get('since') ?? '0');
-    if (cursor === null || cursor > getLatest()) return reject(socket, '400 Bad Request');
+    const streamId = getStreamId?.();
+    const requestedStream = url.searchParams.get('streamId');
+    if (requestedStream && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(requestedStream)) {
+      return reject(socket, '400 Bad Request');
+    }
+    const reset = Boolean(requestedStream && streamId && requestedStream !== streamId);
+    if (cursor === null || (!reset && cursor > getLatest())) return reject(socket, '400 Bad Request');
     hub.handleUpgrade(req, socket, head, connection => {
       socket.removeListener('error', onSocketError);
       connection.isAlive = true;
@@ -82,6 +88,10 @@ export function createHub(server, { getLatest, readAfter, publicOrigin, onError 
       connection.on('message', () => connection.close(1008, 'Read-only connection'));
       connection.on('error', () => connection.terminate());
       connection.on('close', () => live.delete(connection));
+      if (reset) {
+        if (write(connection, JSON.stringify({ type: 'reset', streamId }))) connection.close(4001, 'Match history changed');
+        return;
+      }
       void catchUp(connection, cursor);
     });
   });

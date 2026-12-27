@@ -502,6 +502,11 @@ function mergeCommentary(balls) {
 
 function handleMessage(message, activeSocket) {
   switch (message.type) {
+    case 'reset':
+      writeStorage(localStorage, scoreCacheKey, null);
+      clearTimeout(reconnectTimer);
+      location.reload();
+      break;
     case 'ball':
       if (message.seq <= (state.ball?.seq ?? 0)) return;
       if (message.seq !== (state.ball?.seq ?? 0) + 1) {
@@ -569,6 +574,7 @@ function connect() {
   const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
   const url = new URL('/ws', protocol + '//' + location.host);
   url.search = new URLSearchParams({ matchId, since: String(state.ball?.seq ?? 0) });
+  if (state.match?.streamId) url.searchParams.set('streamId', state.match.streamId);
   const activeSocket = new WebSocket(url);
   socket = activeSocket;
   const watchdog = setTimeout(() => activeSocket.close(4000, 'Connection timed out'), 16000);

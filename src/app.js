@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,8 @@ export async function createMatchServer({
 } = {}) {
   const store = openStore(databasePath);
   const { db, sql, transaction, readBall } = store;
+  sql('INSERT OR IGNORE INTO match_streams(match_id, stream_id) VALUES (?, ?)').run(matchId, randomUUID());
+  const { stream_id: streamId } = sql('SELECT stream_id FROM match_streams WHERE match_id = ?').get(matchId);
   const auth = createAuth(store);
   const ai = createAI({ baseUrl: 'https://api.groq.com/openai/v1', ...aiConfig });
   const askAI = askAIConfig ? createAI({ baseUrl: 'https://api.groq.com/openai/v1', ...askAIConfig }) : ai;
@@ -123,13 +126,13 @@ export async function createMatchServer({
   server.headersTimeout = 10_000;
   server.keepAliveTimeout = 7_500;
   const hub = createHub(server, {
-    getLatest: () => latest?.seq ?? 0, readAfter, publicOrigin,
+    getLatest: () => latest?.seq ?? 0, getStreamId: () => streamId, readAfter, publicOrigin,
     onError: error => report('ws_replay_failed', error),
   });
 
   function broadcast(event) {
     hub.broadcast(event);
-    relay?.publish(event);
+    relay?.publish({ ...event, streamId });
   }
 
   async function enrichCommentary(ball) {
@@ -410,7 +413,7 @@ export async function createMatchServer({
   app.get('/api/matches', (_req, res) => {
     const summary = sql('SELECT * FROM innings_summaries WHERE match_id = ? ORDER BY innings DESC LIMIT 1').get(matchId);
     res.json({ matches: [{
-      id: matchId, status: 'live', teams: teams.map(({ code, name, bowlers }) => ({ code, name, bowlers })),
+      id: matchId, streamId, status: 'live', teams: teams.map(({ code, name, bowlers }) => ({ code, name, bowlers })),
       squads: simulatorSquads,
       maxOvers, latestBall: latest ?? null, predictionWindow: predictionWindow(latest),
       latestSummary: summaryFromRow(summary), aiEnabled: ai.configured,
@@ -423,7 +426,7 @@ export async function createMatchServer({
     next();
   }, matches);
 
-  matches.get('/head', (_req, res) => res.json({ seq: latest?.seq ?? 0 }));
+  matches.get('/head', (_req, res) => res.json({ seq: latest?.seq ?? 0, streamId }));
   matches.get('/overs', (_req, res) => {
     const game = latest?.score.game ?? 0;
     res.json({ game, deliveries: readGameDeliveries(game) });

@@ -2,7 +2,7 @@
 
 ## Runtime
 
-One Node.js process serves the responsive web client, REST API, WebSocket hub, and simulator. The simulator produces a delivery every 2.6 seconds during normal operation. SQLite in WAL mode is the source of truth. An OpenAI-compatible endpoint composes bounded commentary and classifies requests outside the delivery transaction. The default deployment keeps the entire database on one persistent disk. Optional Redis gateways scale WebSocket connections independently of this writer.
+One Node.js process serves the responsive web client, REST API, WebSocket hub, and simulator. The simulator produces a delivery every 2.6 seconds during normal operation. SQLite in WAL mode is the source of truth. An OpenAI-compatible endpoint composes bounded commentary and classifies requests outside the delivery transaction. The production Blueprint keeps the database on a persistent disk. The free public service uses ephemeral storage. Optional Redis gateways scale WebSocket connections independently of this writer.
 
 ```mermaid
 flowchart LR
@@ -121,9 +121,11 @@ sequenceDiagram
 
 A crash before a delivery commit leaves no visible ball. A crash after commit leaves the ball available for replay when clients reconnect. The on-host socket registry and rate-limit counters are ephemeral. A process restart therefore drops active sockets and resets in-progress rate windows, while persisted matches, picks, chat, and sessions survive.
 
+Match discovery returns a stream identifier stored alongside the ball history. The browser includes it with its reconnect cursor. If a new database replaces the old one, the hub sends a reset notification, and the browser reloads the current snapshot. Gateways drop cached deliveries and reconnect their clients when the writer's stream changes. Recovery of the old deliveries still requires durable storage.
+
 ## AI and trust boundaries
 
-For commentary, the provider composes a line from permitted fragments for the delivery outcome. The server checks the complete line and fills in the batter from the ball record. The writer reuses approved templates for deliveries with the same outcome, runs, and legality. When generation is needed, the ball commits and publishes with local commentary immediately. A valid response updates the stored line and emits a supplementary event. Repeated deliveries can therefore carry model-generated commentary on the initial frame without an external request per delivery.
+For commentary, the provider composes a line from permitted fragments for the delivery outcome. The server checks the complete line and fills in the batter from the ball record. The writer reuses approved templates for deliveries with the same outcome, runs, and legality. When generation is needed, the ball commits and publishes with local commentary immediately. Pending deliveries with the same facts share one model request. The eight simulator outcomes are processed in a background queue and valid responses update each waiting ball. Repeated deliveries can therefore carry model-generated commentary on the initial frame without an external request per delivery.
 
 Ask the Match classifies supported intents and reads the current match state to calculate the answer. The server supplies all numbers and refuses unsupported questions. The same approach gives innings recaps three verified facts, with a cached LLM choice of which fact leads for each match situation. Commentary and summary slots are reserved separately from interactive AI traffic. A provider rate-limit response pauses new model requests for a bounded time. Chat applies per-fan limits before moderation and a match-wide cap before broadcast. Configured moderation requires an explicit allow verdict before persisting or broadcasting a message. Without credentials, moderation uses local rules, which cover fewer forms of abuse.
 

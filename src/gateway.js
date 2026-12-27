@@ -16,7 +16,9 @@ export async function createGateway({ url, channel, origin, publicOrigin }) {
 
   const recent = new Map();
   const reads = new Map();
-  let head = (await originJson('/api/matches/demo/head')).seq;
+  const initial = await originJson('/api/matches/demo/head');
+  let head = initial.seq;
+  let streamId = initial.streamId;
   let lastWriterCheck = Date.now();
   let stopping = false;
   let reconciling = false;
@@ -38,7 +40,7 @@ export async function createGateway({ url, channel, origin, publicOrigin }) {
       cached.push(recent.get(seq));
     }
     if (cached.length || cursor === end) return cached;
-    const key = cursor + ':' + end;
+    const key = [streamId, cursor, end].join(':');
     if (!reads.has(key)) {
       reads.set(key, originJson('/api/matches/demo/balls?since=' + cursor + '&through=' + end)
         .then(({ balls }) => balls).finally(() => reads.delete(key)));
@@ -47,7 +49,7 @@ export async function createGateway({ url, channel, origin, publicOrigin }) {
   }
 
   const hub = createHub(server, {
-    getLatest: () => head, readAfter, publicOrigin,
+    getLatest: () => head, getStreamId: () => streamId, readAfter, publicOrigin,
     onError: error => console.warn(JSON.stringify({ event: 'gateway_replay_failed', error: error.message })),
   });
 
@@ -63,8 +65,14 @@ export async function createGateway({ url, channel, origin, publicOrigin }) {
     if (stopping || reconciling) return;
     reconciling = true;
     try {
-      const { seq } = await originJson('/api/matches/demo/head');
+      const { seq, streamId: writerStream } = await originJson('/api/matches/demo/head');
       if (stopping) return;
+      if (writerStream && streamId !== writerStream) {
+        streamId = writerStream;
+        head = seq;
+        recent.clear();
+        hub.closeClients();
+      }
       while (head < seq) {
         const startingHead = head;
         for (const ball of await readAfter(startingHead, seq)) {
@@ -87,6 +95,10 @@ export async function createGateway({ url, channel, origin, publicOrigin }) {
       url, channel,
       onEvent(event) {
         if (stopping) return;
+        if (event.streamId && event.streamId !== streamId) {
+          void reconcile();
+          return;
+        }
         if (event.type === 'ball') {
           if (event.seq === head + 1) accept(event);
           else if (event.seq > head + 1) void reconcile();
