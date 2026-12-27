@@ -1,0 +1,50 @@
+{
+  "mens": {
+    "source": "https://www.icc-cricket.com/tournaments/t20cricketworldcup/news/a-genius-of-his-craft-reflecting-on-jasprit-bumrah-s-t20-world-cup-2024",
+    "awards": {
+      "2007": { "player": "Shahid Afridi", "team": "Pakistan" },
+      "2009": { "player": "Tillakaratne Dilshan", "team": "Sri Lanka" },
+      "2010": { "player": "Kevin Pietersen", "team": "England" },
+      "2012": { "player": "Shane Watson", "team": "Australia" },
+      "2014": { "player": "Virat Kohli", "team": "India" },
+      "2016": { "player": "Virat Kohli", "team": "India" },
+      "2021": { "player": "David Warner", "team": "Australia" },
+      "2022": { "player": "Sam Curran", "team": "England" },
+      "2024": { "player": "Jasprit Bumrah", "team": "India" },
+      "2026": {
+        "player": "Sanju Samson", "team": "India",
+        "source": "https://www.icc-cricket.com/tournaments/mens-t20-world-cup-2026/news/sanju-samson-adjudged-t20-world-cup-player-of-the-tournament"
+      }
+    }
+  },
+  "womens": {
+    "source": "https://www.icc-cricket.com/tournaments/womens-t20-worldcup/news/icc-women-s-t20-world-cup-2024-ultimate-guide-everything-you-need-to-know",
+    "awards": {
+      "2009": {
+        "player": "Claire Taylor", "team": "England",
+        "source": "https://www.icc-cricket.com/news/england-eves-are-inaugural-icc-world-twenty20-champions"
+      },
+      "2010": {
+        "player": "Nicola Browne", "team": "New Zealand",
+        "source": "https://www.icc-cricket.com/news/browne-named-as-icc-world-twenty20-womens-player-of-the-tournament"
+      },
+      "2012": { "player": "Charlotte Edwards", "team": "England" },
+      "2014": { "player": "Anya Shrubsole", "team": "England" },
+      "2016": { "player": "Stafanie Taylor", "team": "West Indies" },
+      "2018": { "player": "Alyssa Healy", "team": "Australia" },
+      "2020": { "player": "Beth Mooney", "team": "Australia" },
+      "2023": {
+        "player": "Ashleigh Gardner", "team": "Australia",
+        "source": "https://www.icc-cricket.com/news/star-australian-all-rounder-named-player-of-the-tournament"
+      },
+      "2024": {
+        "player": "Melie Kerr", "team": "New Zealand",
+        "source": "https://www.icc-cricket.com/news/brilliant-all-rounder-melie-kerr-named-player-of-the-tournament"
+      },
+      "2026": {
+        "player": "Beth Mooney", "team": "Australia",
+        "source": "https://www.icc-cricket.com/tournaments/womens-t20-worldcup-2026/news/beth-mooney-named-t20wc-aramco-player-of-the-tournament"
+      }
+    }
+  }
+}

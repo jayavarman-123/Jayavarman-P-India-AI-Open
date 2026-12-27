@@ -314,6 +314,39 @@ test('Ask resolves shorthand tournament questions and archived scorecards withou
   }
 });
 
+test('Ask resolves published T20 World Cup awards without article lookup', async t => {
+  const app = await createMatchServer({ autoSimulate: false, knowledge: { enabled: false } });
+  t.after(() => app.stop());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const base = 'http://127.0.0.1:' + app.server.address().port;
+  const ask = async (question, route = '/api/international/ask') => {
+    const response = await fetch(base + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }),
+    });
+    assert.equal(response.status, 200, question);
+    return response.json();
+  };
+
+  const men = await ask('2024 T20WC POTT', '/api/matches/demo/ask');
+  assert.equal(men.answer, 'Jasprit Bumrah (India) was Player of the Tournament at the 2024 Men’s T20 World Cup.');
+  assert.match(men.citations[0].url, /icc-cricket\.com/);
+  assert.match((await ask('Who was player of the tournament at the 2009 women’s World Twenty20?')).answer, /Claire Taylor \(England\)/);
+  assert.match((await ask('2010 women T20 WC player of the tournament')).answer, /Nicola Browne \(New Zealand\)/);
+  assert.match((await ask('Latest women’s T20 World Cup MVP')).answer, /Beth Mooney \(Australia\).*2026/);
+  assert.match((await ask('T20 World Cup player of tournament')).answer, /Sanju Samson \(India\).*2026/);
+  assert.match((await ask('2015 T20 World Cup Player of the Tournament')).answer, /No Player of the Tournament is recorded for the 2015/);
+  assert.match((await ask('Who will be Player of the Tournament at the next T20 World Cup?')).answer, /only report.*announced/);
+
+  const both = await ask('List all men’s and women’s T20 World Cup Player of the Tournament awards');
+  const lines = both.answer.split('\n');
+  assert.equal(lines.filter(line => line.includes(' Men’s ')).length, 10);
+  assert.equal(lines.filter(line => line.includes(' Women’s ')).length, 10);
+  assert.match(both.answer, /2023 Women’s T20 World Cup — Ashleigh Gardner \(Australia\)/);
+  const range = await ask('T20 World Cup Player of the Tournament from 2014 to 2021');
+  assert.deepEqual(range.answer.split('\n').map(line => line.slice(0, 4)), ['2014', '2016', '2021']);
+});
+
 test('refreshes ICC ranking answers and restores the last good tables after restart', async () => {
   const store = openStore(':memory:');
   const config = {

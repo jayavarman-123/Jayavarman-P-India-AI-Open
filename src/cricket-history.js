@@ -5,6 +5,7 @@ import { answerInternationalMatch } from './international-ask.js';
 import { competitionName, eventTitle, formats } from './cricket-competitions.js';
 import worldCupWinners from './reference/world-cup-winners.json' with { type: 'json' };
 import tournamentLeaders from './reference/cricket-tournament-leaders.json' with { type: 'json' };
+import t20WorldCupAwards from './reference/t20-world-cup-awards.json' with { type: 'json' };
 
 const snapshots = new Map();
 const yearPattern = /\b(?:19|20)\d{2}\b/g;
@@ -20,6 +21,41 @@ const nationalAliases = {
 };
 const clean = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text, name) => (' ' + clean(text) + ' ').includes(' ' + clean(name) + ' ');
+
+function tournamentAwardAnswer(question) {
+  const query = clean(question).replace(/\bt20i?\s*(?:wc|worldcup)s?\b/g, 't20 world cup');
+  if (!/\b(?:(?:players?|man|woman) of (?:the )?(?:tournament|series)|most valuable players?|mvp|pott)\b/.test(query) ||
+      /\bu\s?19\b/.test(query) || competitionName(query) !== 't20-world-cup') return null;
+  if (/\b(?:next|(?:will|would) (?:be|win|get|become)|predict\w*|odds)\b/.test(query)) {
+    return { answer: 'I can only report Player of the Tournament awards that have been announced.' };
+  }
+  if (/\b(?:why|how many|how often|who (?:has )?won (?:the )?most)\b/.test(query)) return null;
+  const women = /\bwomen(?:s|[’']s)?\b/.test(question);
+  const men = /\bmen(?:s|[’']s)?\b/.test(question);
+  const divisions = women ? (men ? ['mens', 'womens'] : ['womens']) : ['mens'];
+  const years = [...new Set(query.match(yearPattern))];
+  const range = /\b((?:19|20)\d{2})\s*(?:to|through|[-–—])\s*((?:19|20)\d{2})\b/.exec(question);
+  const list = /\b(?:all|every|list|history|past|players of)\b/.test(query);
+  const rows = divisions.flatMap(division => {
+    const { awards, source } = t20WorldCupAwards[division];
+    const editions = Object.keys(awards);
+    const requestedYears = range ? editions.filter(year => year >= range[1] && year <= range[2]) : years;
+    const selected = range || requestedYears.length ? requestedYears : (list ? editions : editions.slice(-1));
+    const title = eventTitle('t20-world-cup', division, 't20i');
+    return selected.map(year => ({ year, title, award: awards[year], source: awards[year]?.source ?? source }));
+  });
+  if (!rows.length) return { answer: 'No T20 World Cup Player of the Tournament awards are recorded in that range.' };
+  const sources = new Set();
+  const lines = rows.map(({ year, title, award, source }) => {
+    const edition = year + ' ' + title;
+    if (!award) return 'No Player of the Tournament is recorded for the ' + edition + '.';
+    sources.add(source);
+    const recipient = award.player + ' (' + award.team + ')';
+    return rows.length === 1 ? recipient + ' was Player of the Tournament at the ' + edition + '.' :
+      edition + ' — ' + recipient;
+  });
+  return { answer: lines.join('\n'), citations: [...sources].map(url => ({ name: 'ICC tournament awards', url })) };
+}
 
 function getSnapshot(format) {
   if (!snapshots.has(format)) {
@@ -118,7 +154,10 @@ function editionAnswer(query, year, event, division, requestedFormat) {
 }
 
 export function answerCricketHistory(question) {
-  const query = question.toLowerCase().replace(/\bwc\b/g, 'world cup');
+  const lower = question.toLowerCase();
+  const award = tournamentAwardAnswer(lower);
+  if (award) return award;
+  const query = lower.replace(/\bwc\b/g, 'world cup');
   const years = [...new Set(query.match(yearPattern))];
   if (years.length !== 1 || /\b(?:since|before|after|between|ever|all[ -]time|next|will|predict\w*|odds)\b/.test(query)) return null;
   const [year] = years;

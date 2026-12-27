@@ -122,6 +122,8 @@ The server checks the ICC's public ranking feed in the background every six hour
 
 Try “How does DLS work?”, “Who won the 2011 Cricket World Cup?”, “Where is Eden Gardens?”, “Top 3 women’s ODI bowlers”, or “When does India play next?”. On a match with a detailed scorecard, try “Who bowled the first over?” or ask how many runs a named player scored. The scorecard can only answer from deliveries it has received.
 
+The tournament award snapshot covers every completed senior men’s and women’s T20 World Cup through 2026. Try “Player of the Tournament in the 2024 T20 World Cup” or “List all women’s T20 World Cup players of the tournament”. A question without a year or division defaults to the latest men’s edition.
+
 The server explains common rules and uses structured data for exact match and ranking figures. For broader questions it can retrieve player career tables, IPL records, World Cup titles and passages from relevant public cricket articles. Try “What is Virat Kohli’s ODI batting average?”, “Who took the most wickets in a single IPL season?”, or “When did Sachin Tendulkar retire?”. The collapsed **Article credits** disclosure contains the article and license. Set `CRICKET_KNOWLEDGE_LOOKUP=false` to disable this lookup while keeping stored answers and rule explanations available.
 
 ## Wicket alerts and voice input
