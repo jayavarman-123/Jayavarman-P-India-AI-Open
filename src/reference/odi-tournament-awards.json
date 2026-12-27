@@ -1,0 +1,74 @@
+{
+  "world-cup": {
+    "mens": {
+      "source": "https://images.icc-cricket.com/image/upload/prd/qwvclbu3fdykkryklhou.pdf#page=26",
+      "notAwarded": ["1975", "1979", "1983", "1987"],
+      "awards": {
+        "1992": { "player": "Martin Crowe", "team": "New Zealand" },
+        "1996": { "player": "Sanath Jayasuriya", "team": "Sri Lanka" },
+        "1999": { "player": "Lance Klusener", "team": "South Africa" },
+        "2003": { "player": "Sachin Tendulkar", "team": "India" },
+        "2007": { "player": "Glenn McGrath", "team": "Australia" },
+        "2011": { "player": "Yuvraj Singh", "team": "India" },
+        "2015": { "player": "Mitchell Starc", "team": "Australia" },
+        "2019": { "player": "Kane Williamson", "team": "New Zealand" },
+        "2023": { "player": "Virat Kohli", "team": "India" }
+      },
+      "finals": {
+        "1975": { "player": "Clive Lloyd", "team": "West Indies" },
+        "1979": { "player": "Viv Richards", "team": "West Indies" },
+        "1983": { "player": "Mohinder Amarnath", "team": "India" },
+        "1987": { "player": "David Boon", "team": "Australia" },
+        "1992": { "player": "Wasim Akram", "team": "Pakistan" },
+        "1996": { "player": "Aravinda de Silva", "team": "Sri Lanka" },
+        "1999": { "player": "Shane Warne", "team": "Australia" },
+        "2003": { "player": "Ricky Ponting", "team": "Australia" },
+        "2007": { "player": "Adam Gilchrist", "team": "Australia" },
+        "2011": { "player": "MS Dhoni", "team": "India" },
+        "2015": { "player": "James Faulkner", "team": "Australia" },
+        "2019": { "player": "Ben Stokes", "team": "England" },
+        "2023": { "player": "Travis Head", "team": "Australia" }
+      }
+    },
+    "womens": {
+      "source": "https://www.icc-cricket.com/news/australias-alyssa-healy-named-cwc22-player-of-the-tournament",
+      "awards": {
+        "1988": {
+          "player": "Carole Hodges", "team": "England",
+          "source": "https://www.cricketnews.com/en/cricket/news/who-won-womens-world-cup-2025-player-tournament-full-list-past-pott-winners/c8050a914df95ff66722a032"
+        },
+        "2000": {
+          "player": "Lisa Keightley", "team": "Australia",
+          "source": "https://archive.nzc.nz/Events/CricInfo_Womens_World_Cup_2000-01.html"
+        },
+        "2005": { "player": "Karen Rolton", "team": "Australia" },
+        "2009": { "player": "Claire Taylor", "team": "England" },
+        "2013": { "player": "Suzie Bates", "team": "New Zealand" },
+        "2017": { "player": "Tammy Beaumont", "team": "England" },
+        "2022": { "player": "Alyssa Healy", "team": "Australia" },
+        "2025": {
+          "player": "Deepti Sharma", "team": "India",
+          "source": "https://www.icc-cricket.com/media-releases/historic-tournament-brings-record-numbers-on-and-off-the-field"
+        }
+      }
+    }
+  },
+  "champions-trophy": {
+    "mens": {
+      "source": "https://www.icc-cricket.com/media-releases/pakistans-hassan-ali-named-player-of-the-tournament",
+      "notAwarded": ["2000", "2002"],
+      "awards": {
+        "1998": { "player": "Jacques Kallis", "team": "South Africa" },
+        "2004": { "player": "Ramnaresh Sarwan", "team": "West Indies" },
+        "2006": { "player": "Chris Gayle", "team": "West Indies" },
+        "2009": { "player": "Ricky Ponting", "team": "Australia" },
+        "2013": { "player": "Shikhar Dhawan", "team": "India" },
+        "2017": { "player": "Hasan Ali", "team": "Pakistan" },
+        "2025": {
+          "player": "Rachin Ravindra", "team": "New Zealand",
+          "source": "https://www.icc-cricket.com/media-releases/rohit-ravindra-gain-in-icc-men-s-odi-batting-rankings"
+        }
+      }
+    }
+  }
+}

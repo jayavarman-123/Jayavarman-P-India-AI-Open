@@ -11,5 +11,20 @@
       ["Jasprit Bumrah", 20], ["Gerald Coetzee", 20], ["Shaheen Afridi", 18],
       ["Marco Jansen", 17], ["Josh Hazlewood", 16], ["Ravindra Jadeja", 16], ["Mitchell Santner", 16]
     ]
+  },
+  "2025/womens/world-cup": {
+    "source": "https://www.icc-cricket.com/media-releases/historic-tournament-brings-record-numbers-on-and-off-the-field",
+    "runs": [["Laura Wolvaardt", 571]],
+    "wickets": [["Deepti Sharma", 22], ["Annabel Sutherland", 17], ["Sophie Ecclestone", 16]]
+  },
+  "2026/mens/t20-world-cup": {
+    "source": "https://www.icc-cricket.com/news/team-of-the-tournament-announced-for-t20-world-cup-2026",
+    "runs": [["Sahibzada Farhan", 383]],
+    "wickets": [["Jasprit Bumrah", 14], ["Varun Chakaravarthy", 14]]
+  },
+  "2026/womens/t20-world-cup": {
+    "source": "https://www.icc-cricket.com/tournaments/womens-t20-worldcup-2026/news/women-s-t20-world-cup-2026-team-of-the-tournament-unveiled",
+    "runs": [["Danni Wyatt-Hodge", 302]],
+    "wickets": [["Sree Charani", 14]]
   }
 }

@@ -6,55 +6,81 @@ import { competitionName, eventTitle, formats } from './cricket-competitions.js'
 import worldCupWinners from './reference/world-cup-winners.json' with { type: 'json' };
 import tournamentLeaders from './reference/cricket-tournament-leaders.json' with { type: 'json' };
 import t20WorldCupAwards from './reference/t20-world-cup-awards.json' with { type: 'json' };
+import odiTournamentAwards from './reference/odi-tournament-awards.json' with { type: 'json' };
 
 const snapshots = new Map();
+const tournamentAwards = { ...odiTournamentAwards, 't20-world-cup': t20WorldCupAwards };
 const yearPattern = /\b(?:19|20)\d{2}\b/g;
 const resultPattern = /\b(?:won|win|winner|champions?|result|beat|margin)\b/;
 const runsPattern = /\b(?:(?:top|leading|highest) (?:\d+ )?(?:run[ -])?scorers?|top batters?|most runs|leading batters?)\b/;
 const wicketsPattern = /\b(?:most wickets|(?:top|leading) (?:\d+ )?(?:wicket[ -]takers?|bowlers?))\b/;
 const opponentPattern = /\b(?:vs|versus|against)\b/;
 const nationalAliases = {
+  afghanistan: ['afg'],
+  australia: ['aus', 'aussies'],
+  bangladesh: ['ban'],
+  england: ['eng'],
+  india: ['ind'],
+  'new zealand': ['nz', 'nzl', 'black caps', 'white ferns'],
+  pakistan: ['pak'],
+  'south africa': ['sa', 'rsa', 'proteas'],
+  'sri lanka': ['sl'],
   'united states of america': ['usa', 'united states'],
   'united arab emirates': ['uae'],
   'papua new guinea': ['png'],
-  'west indies': ['windies'],
+  'west indies': ['wi', 'windies'],
 };
 const clean = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const contains = (text, name) => (' ' + clean(text) + ' ').includes(' ' + clean(name) + ' ');
+const teamNamed = (query, team) => [team, ...(nationalAliases[team.toLowerCase()] ?? [])].some(name => contains(query, name));
 
 function tournamentAwardAnswer(question) {
-  const query = clean(question).replace(/\bt20i?\s*(?:wc|worldcup)s?\b/g, 't20 world cup');
-  if (!/\b(?:(?:players?|man|woman) of (?:the )?(?:tournament|series)|most valuable players?|mvp|pott)\b/.test(query) ||
-      /\bu\s?19\b/.test(query) || competitionName(query) !== 't20-world-cup') return null;
+  const query = clean(question).replace(/\bt20i?\s*(?:wc|worldcup)s?\b/g, 't20 world cup')
+    .replace(/\b(?:wc|worldcup)\b/g, 'world cup');
+  const event = competitionName(query);
+  const tournament = tournamentAwards[event];
+  if (!tournament || /\bu\s?19\b/.test(query)) return null;
+  const isTournament = /\b(?:(?:players?|man|woman) of (?:the )?(?:tournament|series)|most valuable players?|mvp|pott)\b/.test(query);
+  const isFinal = !isTournament && /\bfinals?\b/.test(query) &&
+    /\b(?:players?|man|woman) of (?:the )?(?:finals?|match)\b/.test(query) &&
+    !/\b(?:semi|quarter)[ -]?finals?\b/.test(query);
+  if (!isTournament && !isFinal) return null;
+  const label = isFinal ? 'Player of the Match' : 'Player of the Tournament';
   if (/\b(?:next|(?:will|would) (?:be|win|get|become)|predict\w*|odds)\b/.test(query)) {
-    return { answer: 'I can only report Player of the Tournament awards that have been announced.' };
+    return { answer: 'I can only report ' + label + ' awards that have been announced.' };
   }
   if (/\b(?:why|how many|how often|who (?:has )?won (?:the )?most)\b/.test(query)) return null;
   const women = /\bwomen(?:s|[’']s)?\b/.test(question);
   const men = /\bmen(?:s|[’']s)?\b/.test(question);
   const divisions = women ? (men ? ['mens', 'womens'] : ['womens']) : ['mens'];
+  if (isFinal && divisions.some(division => !tournament[division]?.finals)) return null;
   const years = [...new Set(query.match(yearPattern))];
   const range = /\b((?:19|20)\d{2})\s*(?:to|through|[-–—])\s*((?:19|20)\d{2})\b/.exec(question);
   const list = /\b(?:all|every|list|history|past|players of)\b/.test(query);
   const rows = divisions.flatMap(division => {
-    const { awards, source } = t20WorldCupAwards[division];
+    const group = tournament[division];
+    const awards = (isFinal ? group?.finals : group?.awards) ?? {};
+    const notAwarded = isFinal ? [] : group?.notAwarded ?? [];
     const editions = Object.keys(awards);
     const requestedYears = range ? editions.filter(year => year >= range[1] && year <= range[2]) : years;
     const selected = range || requestedYears.length ? requestedYears : (list ? editions : editions.slice(-1));
-    const title = eventTitle('t20-world-cup', division, 't20i');
-    return selected.map(year => ({ year, title, award: awards[year], source: awards[year]?.source ?? source }));
+    const title = eventTitle(event, division, event === 't20-world-cup' ? 't20i' : 'odi') + (isFinal ? ' final' : '');
+    return selected.map(year => ({
+      year, title, award: awards[year], source: awards[year]?.source ?? group?.source, notAwarded: notAwarded.includes(year),
+    }));
   });
-  if (!rows.length) return { answer: 'No T20 World Cup Player of the Tournament awards are recorded in that range.' };
+  if (!rows.length) return { answer: 'No ' + label + ' records were found for that tournament and date range.' };
   const sources = new Set();
-  const lines = rows.map(({ year, title, award, source }) => {
+  const lines = rows.map(({ year, title, award, source, notAwarded }) => {
     const edition = year + ' ' + title;
-    if (!award) return 'No Player of the Tournament is recorded for the ' + edition + '.';
-    sources.add(source);
+    if (source && (award || notAwarded)) sources.add(source);
+    if (notAwarded) return 'The ' + label + ' award was not given at the ' + edition + '.';
+    if (!award) return 'No ' + label + ' is recorded for the ' + edition + '.';
     const recipient = award.player + ' (' + award.team + ')';
-    return rows.length === 1 ? recipient + ' was Player of the Tournament at the ' + edition + '.' :
+    return rows.length === 1 ? recipient + ' was ' + label + ' at the ' + edition + '.' :
       edition + ' — ' + recipient;
   });
-  return { answer: lines.join('\n'), citations: [...sources].map(url => ({ name: 'ICC tournament awards', url })) };
+  return { answer: lines.join('\n'), citations: [...sources].map(url => ({ name: 'Tournament award record', url })) };
 }
 
 function getSnapshot(format) {
@@ -90,6 +116,43 @@ const reply = answer => ({ answer, citations: [archiveSource] });
 const displayDate = date => new Intl.DateTimeFormat('en-GB', {
   timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric',
 }).format(new Date(date + 'T00:00:00Z'));
+
+function headToHeadAnswer(query, division, requestedFormat, event) {
+  const sourceFormats = requestedFormat ? [requestedFormat] : Object.keys(formats);
+  const archives = sourceFormats.map(getSnapshot);
+  const teams = [...new Set(archives.flatMap(snapshot => [...snapshot.teams]))].filter(team => teamNamed(query, team));
+  if (teams.length !== 2) return { answer: 'Name two national teams from the selected match archive for a head-to-head record.' };
+  const years = [...new Set(query.match(yearPattern))];
+  const period = query.replace(/\bbetween (\d{4}) and (\d{4})\b/g, '$1 to $2');
+  const range = /\b((?:19|20)\d{2})\s*(?:to|through|[-–—])\s*((?:19|20)\d{2})\b/.exec(period);
+  const from = range?.[1] ?? /\b(?:since|from)\s+((?:19|20)\d{2})\b/.exec(query)?.[1];
+  const to = range?.[2] ?? /\b(?:through|until)\s+((?:19|20)\d{2})\b/.exec(query)?.[1];
+  const before = /\bbefore\s+((?:19|20)\d{2})\b/.exec(query)?.[1];
+  const after = /\bafter\s+((?:19|20)\d{2})\b/.exec(query)?.[1];
+  const rows = archives.flatMap(snapshot => snapshot.matches.filter(row => {
+    const year = row[0].slice(0, 4);
+    const inPeriod = from || to || before || after ?
+      (!from || year >= from) && (!to || year <= to) && (!before || year < before) && (!after || year > after) :
+      !years.length || years.includes(year);
+    return inPeriod && row[1] === division && teams.includes(row[2]) && teams.includes(row[3]) &&
+      (!event || row[9] === event);
+  })).sort((a, b) => a[0].localeCompare(b[0]));
+  if (!rows.length) return reply('No archived matches match those teams, dates and format.');
+
+  const outcomes = rows.map(row => row[4]);
+  const wins = teams.map(team => outcomes.filter(result => result === team + ' won' || result.startsWith(team + ' won ')).length);
+  const other = ['Match drawn', 'Match tied', 'No result', 'Match abandoned'].map(outcome =>
+    outcomes.filter(result => result === outcome).length);
+  const title = (division === 'womens' ? 'Women’s ' : 'Men’s ') +
+    (requestedFormat ? formats[requestedFormat] : 'international cricket');
+  const firstDate = rows[0][0];
+  const lastDate = rows.at(-1)[0];
+  const dates = firstDate === lastDate ? firstDate : firstDate + ' to ' + lastDate;
+  return reply(teams.join(' vs ') + ' · ' + title + '\n' +
+    rows.length + (rows.length === 1 ? ' archived match' : ' archived matches') + ' (' + dates + ')\n' +
+    teams.map((team, index) => team + ' wins: ' + wins[index]).join(' · ') + '\n' +
+    'Draws: ' + other[0] + ' · Ties: ' + other[1] + ' · No result or abandoned: ' + (other[2] + other[3]));
+}
 
 function matchAnswer(row, query, format, event, final = false) {
   const match = matchData(row);
@@ -130,9 +193,12 @@ function editionAnswer(query, year, event, division, requestedFormat) {
   const leaders = runsPattern.test(query) ? 'runs' : wicketsPattern.test(query) ? 'wickets' : null;
   if (event !== 'wtc' && !final && leaders) {
     const amount = Math.min(10, Math.max(1, Number(query.match(/\btop\s+(\d+)\b/)?.[1] ?? 1)));
-    const lines = figures => figures.slice(0, amount).map(([name, value]) => name + ' — ' + value + ' ' + leaders).join('\n');
+    const lines = figures => {
+      const cutoff = figures[Math.min(amount, figures.length) - 1][1];
+      return figures.filter(([, value]) => value >= cutoff).map(([name, value]) => name + ' — ' + value + ' ' + leaders).join('\n');
+    };
     const official = tournamentLeaders[[year, division, event].join('/')];
-    if (official?.[leaders]) return {
+    if (official?.[leaders]?.length >= amount) return {
       answer: year + ' ' + eventTitle(event, division, eligible[0]) + '\n' + lines(official[leaders]),
       citations: [{ name: 'ICC tournament statistics', url: official.source }],
     };
@@ -158,13 +224,17 @@ export function answerCricketHistory(question) {
   const award = tournamentAwardAnswer(lower);
   if (award) return award;
   const query = lower.replace(/\bwc\b/g, 'world cup');
-  const years = [...new Set(query.match(yearPattern))];
-  if (years.length !== 1 || /\b(?:since|before|after|between|ever|all[ -]time|next|will|predict\w*|odds)\b/.test(query)) return null;
-  const [year] = years;
-  const requestedFormat = /\b(?:t20i?|twenty20)\b/.test(query) ? 't20i' :
+  const requestedFormat = /\b(?:t20i?s?|twenty20)\b/.test(query) ? 't20i' :
     /\bodis?\b/.test(query) ? 'odi' : /\btests?\b/.test(query) ? 'test' : null;
   const division = /\bwomen(?:s|[’']s)?\b/.test(query) ? 'womens' : 'mens';
   const event = competitionName(query);
+  if (/\b(?:head[ -]to[ -]head|h2h)\b/.test(query)) {
+    if (/\b(?:next|will|predict\w*|odds)\b/.test(query)) return null;
+    return headToHeadAnswer(query, division, requestedFormat, event);
+  }
+  const years = [...new Set(query.match(yearPattern))];
+  if (years.length !== 1 || /\b(?:since|before|after|between|ever|all[ -]time|next|will|predict\w*|odds)\b/.test(query)) return null;
+  const [year] = years;
   const opponents = opponentPattern.test(query);
   if (event && !opponents && (/\b(?:finals?|winner|won|champions?)\b/.test(query) || runsPattern.test(query) || wicketsPattern.test(query))) {
     return editionAnswer(query, year, event, division, requestedFormat);
@@ -175,8 +245,7 @@ export function answerCricketHistory(question) {
   const possibleFormats = requestedFormat ? [requestedFormat] : Object.keys(formats);
   const rows = possibleFormats.flatMap(format => {
     const snapshot = getSnapshot(format);
-    const teams = [...snapshot.teams].filter(team =>
-      [team, ...(nationalAliases[team.toLowerCase()] ?? [])].some(name => contains(query, name)));
+    const teams = [...snapshot.teams].filter(team => teamNamed(query, team));
     if (teams.length < 2) return [];
     return (snapshot.years.get(year) ?? []).filter(row => row[1] === division && teams.includes(row[2]) &&
       teams.includes(row[3]) && (!date || (row[0] <= date && (row[12] || row[0]) >= date)) &&

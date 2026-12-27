@@ -302,6 +302,12 @@ test('Ask resolves shorthand tournament questions and archived scorecards withou
     ['1983 world cup winner', /India won the 1983/],
     ['Ireland vs England ODI result 2020-08-04', /Ireland won by 7 wickets/],
     ['who won India vs Australia 2023 world cup', /I found 2 matches/],
+    ['Who was player of the match in the 1983 ODI World Cup final?', /Mohinder Amarnath \(India\).*1983/],
+    ['2023 ODI World Cup player of the tournament', /Virat Kohli \(India\).*2023/],
+    ['2025 women’s ODI World Cup player of the tournament', /Deepti Sharma \(India\).*2025/],
+    ['Who won player of the tournament in the 2002 Champions Trophy?', /award was not given.*2002/],
+    ['Most wickets in 2026 T20 World Cup', /Jasprit Bumrah — 14 wickets\nVarun Chakaravarthy — 14 wickets/],
+    ['IND vs AUS T20I head-to-head in 2024', /1 archived match \(2024-06-24\)\n(?:India wins: 1 · Australia wins: 0|Australia wins: 0 · India wins: 1)/],
   ];
   for (const [question, match] of questions) {
     const response = await fetch(base + '/api/international/ask', {
