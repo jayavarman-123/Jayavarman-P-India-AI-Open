@@ -198,6 +198,17 @@ For separate processes, set `REDIS_URL` on the writer and both gateways. Set `MA
 
 For a production ingress, keep the public web app, REST routes, and `/ws` on one HTTPS hostname. Route WebSocket upgrades to the gateway pool and normal HTTP requests to the writer. Set `PUBLIC_ORIGIN` on each gateway to that HTTPS origin.
 
+## Deploy two WebSocket hubs on Northflank
+
+The [Northflank template](ops/northflank/template.json) provisions two single-instance services, a private Redis add-on, and a 5 GiB persistent volume. The public service runs the writer, its WebSocket hub, and a proxy. The proxy sends `/ws` to either hub and keeps normal HTTP requests on the writer. The relay gets live events from Redis and replays missed balls from the writer. SQLite stays on the single writer’s volume at `/app/data/krikbuzz.sqlite`.
+
+1. Confirm that the **Developer Sandbox** workspace allows both services, the add-on, and the disk within its free allowance. Connect the GitHub repository in **Git integrations**. [Northflank pricing](https://northflank.com/pricing/)
+2. In **Templates → Create template → Code**, paste the template. Confirm that `asia-south-delhi` is available to the Sandbox or change the region in the project node. Run it to create a dedicated project. The template keeps any existing resources with the same names. [Northflank templates](https://northflank.com/docs/v1/application/infrastructure-as-code/create-a-template)
+3. Find the HTTPS address of the public port on `krikbuzz-live`. Set `PUBLIC_ORIGIN` on both services to that exact address. Set the private `AI_API_KEY` and its matching `AI_MODEL` on `krikbuzz-live` to enable Groq. Set `PUSH_AUTOCONFIGURE=true` there if wicket alerts are needed.
+4. Check `/api/health` on the public service and `/health` on the private relay. Run the public WebSocket smoke test against the new HTTPS address. To verify persistence, create a test account, submit a prediction and chat message, then restart the writer with its volume attached and check all three plus the delivery sequence.
+
+The Sandbox runs without idle sleep. The public proxy and SQLite writer share one service, so restarting that service can briefly interrupt public access. The disk keeps the database through that restart.
+
 ## Deploy on Render
 
 1. Open [Render](https://dashboard.render.com/), create a Blueprint from the GitHub repository, and use the checked-in [`render.yaml`](render.yaml).

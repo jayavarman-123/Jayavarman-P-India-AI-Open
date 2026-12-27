@@ -1,0 +1,31 @@
+{
+	admin off
+	auto_https off
+	servers {
+		trusted_proxies static private_ranges
+		trusted_proxies_strict
+	}
+}
+
+:8080 {
+	handle /ws {
+		reverse_proxy 127.0.0.1:3000 {$SECOND_GATEWAY:krikbuzz-relay:3001} {
+			lb_policy round_robin
+			lb_try_duration 2s
+			fail_duration 10s
+			unhealthy_status 5xx
+			header_up -Authorization
+			header_up -Cookie
+			transport http {
+				dial_timeout 750ms
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000 {
+			header_up X-Forwarded-For {client_ip}
+			header_up X-Forwarded-Proto {$APP_PUBLIC_SCHEME:https}
+		}
+	}
+}
